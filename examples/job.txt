@@ -1,0 +1,6 @@
+Data Analyst
+Required skills: Python, SQL, Excel, Data Analysis, Power BI
+Preferred skills: DAX, Machine Learning
+Education: Bachelor of Science
+Responsibilities: Build retail dashboards and automate monthly reporting.
+1 year of experience

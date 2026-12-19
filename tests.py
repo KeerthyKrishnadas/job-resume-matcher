@@ -1,0 +1,66 @@
+import json, unittest, os, sqlite3
+from pathlib import Path
+from unittest.mock import patch
+os.environ["DATABASE_URL"]="sqlite:///:memory:"
+from api import portal
+from django.test import Client
+from analysis import spec
+from django.db import connection
+
+sample=json.loads(Path("examples/report.json").read_text(encoding="utf8"))
+def model(*args):
+    return dict(score=sample["score"],role=sample["role"],summary=sample["summary"],
+        ratings=[dict(area=k,reason=sample["reasons"][k],score=v if v!=None else -1) for k,v in sample["metrics"].items()],
+        questions=[dict(question=q,guidance=g) for group in sample["questions"].values() for q,g in group],
+        tips=list(sample["tips"].values()),own=sample["own"],keywords=sample["keywords"],
+        skills=[dict(name=x,status="missing",preferred=False) for x in ["Power BI","Django"]],
+        resumeFacts=[sample["sections"][k] for k in spec["resumeFields"]],
+        jobFacts=[sample["job"][k] for k in spec["jobFields"]])
+
+class TestPortal(unittest.TestCase):
+    def setUp(self):
+        connection.ensure_connection()
+        connection.connection.executescript("DROP TABLE IF EXISTS reports;DROP TABLE IF EXISTS students;"+Path("schema.sql").read_text().replace("SERIAL PRIMARY KEY","INTEGER PRIMARY KEY").replace("ALTER TABLE reports ADD COLUMN IF NOT EXISTS pair_key TEXT;","ALTER TABLE reports ADD COLUMN pair_key TEXT;"))
+        self.c=Client(HTTP_ORIGIN="https://testserver",HTTP_X_PORTAL="student")
+        self.doc=dict(zip(["resume","job"],spec["library"]["sample"]))
+    def post(self,route,data):
+        return self.c.post("/api/portal?route="+route,data,content_type="application/json")
+    def get(self,route):
+        return self.c.get("/api/portal?route="+route)
+    def test_auth(self):
+        self.assertEqual(self.get("health").status_code,200)
+        self.assertEqual(self.get("history").status_code,401)
+        self.assertEqual(Client().post("/api/portal?route=profile").status_code,403)
+    @patch("api.portal.identity",return_value=("firebase:a","a@example.com"))
+    @patch("api.portal.generate",side_effect=model)
+    def test_portal(self,gen,auth):
+        self.assertEqual(self.get("history").status_code,403)
+        self.post("profile",{"name":"Asha"})
+        self.assertEqual(self.get("me").json()["name"],"Asha")
+        for suffix in ["pdf","docx"]:
+            with open("examples/resume."+suffix,"rb") as f:
+                response=self.c.post("/api/portal?route=extract",{"file":f})
+                self.assertIn("Python",response.json()["text"])
+        self.assertEqual(self.post("analyse",{}).status_code,400)
+        result=self.post("analyse",self.doc).json()
+        self.assertEqual(result["missing"],["Power BI"])
+        self.assertEqual(result["score"],sample["score"])
+        for i in range(10):
+            repeated=self.post("analyse",dict(self.doc,job=self.doc["job"]+" \n")).json()
+            self.assertTrue(repeated["reused"])
+            self.assertEqual(repeated["score"],result["score"])
+        self.assertEqual(gen.call_count,1)
+        self.assertEqual(self.get("sample").json()["date"],"Sample report")
+        self.assertEqual(len(self.get("history").json()["rows"]),1)
+        self.assertEqual(self.get("report/1").json(),result)
+        auth.return_value=("firebase:b","b@example.com")
+        self.post("profile",{"name":"B"})
+        self.assertEqual(self.get("history").json()["rows"],[])
+        self.assertEqual(self.get("report/1").status_code,404)
+        self.assertEqual(self.c.delete("/api/portal?route=report/1").status_code,404)
+        gen.side_effect=ValueError
+        self.assertEqual(self.post("analyse",self.doc).status_code,503)
+        auth.return_value=("firebase:a","a@example.com")
+        self.assertEqual(self.c.delete("/api/portal?route=report/1").status_code,200)
+        self.assertEqual(self.get("history").json()["rows"],[])
+if __name__=="__main__": unittest.main()

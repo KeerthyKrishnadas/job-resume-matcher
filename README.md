@@ -1,1 +1,34 @@
-# job-resume-matcher
+# Softroniics student portal
+
+[Production](https://softroniics-student-portal.vercel.app/) · [Repository](https://github.com/KeerthyKrishnadas/job-resume-matcher)
+
+The existing HTML, CSS and JavaScript UI uses Bootstrap 5 utilities. Django and Django REST Framework serve the Vercel WSGI function. Firebase Google sign-in is verified server-side. PostgreSQL stores profiles and private reports. Gemini generates the overall similarity score and evidence, eight ratings, seven tips and twenty interview questions. spaCy tokenizes the job description to check supporting phrases for missing and partial skills. No trained spaCy model download is needed.
+
+## Setup
+
+1. Use Python 3.12 and a virtual environment. Run `pip install -r requirements.txt` and `python tests.py` from the repository root. Tests use isolated in-memory SQLite, simulated student identities and a recorded Gemini response.
+2. Create a PostgreSQL database and apply `psql "$DATABASE_URL" -f schema.sql` once. Existing Softroniics databases with pair_key already have the schema.
+3. Enable Google in Firebase Authentication. Authorize the deployment hostname. Set FIREBASE_PROJECT_ID, FIREBASE_API_KEY, FIREBASE_APP_ID, DATABASE_URL, GEMINI_API_KEY and a random DJANGO_SECRET_KEY in your Vercel environment. Never commit secrets. Use the original Firebase project and database to preserve student histories.
+4. With Vercel CLI installed, run `vercel link` then `vercel deploy` and `vercel deploy --prod` from this directory. Use HTTPS for sign-in and requests. The UI is served from public and calls /api/portal?route=health for database checks.
+5. Sign in, create a student profile and upload examples/resume.pdf or resume.docx with examples/job.txt. Check all report tabs, export to PDF, sign in again and reopen the report. Repeat with a separate account to check isolation.
+
+## Data flow
+
+```mermaid
+flowchart TD
+ A[Firebase Google login] --> B[Verify token and load profile]
+ B --> C[Resume and job description]
+ C --> D[Document parsing]
+ D --> E[Look up fingerprint for this student]
+ E -->|Saved| H[Report]
+ E -->|New| F[Gemini assessment and spaCy evidence checks]
+ F --> G[PostgreSQL unique insert]
+ G --> H
+ H --> I[Review, practice, print or delete]
+```
+
+Text PDFs and DOCX files up to 4 MB are checked with PyMuPDF or python-docx. Browser parsing preserves historical text ordering when parsers disagree, and handles larger files up to 10 MB and plain text jobs. Original uploads are not persisted by the app. Contact patterns are masked before Gemini requests, but other personal information may remain. Saved reports contain original extracted text. Use sanitized documents.
+
+Students.id is the Firebase UID prefixed with firebase:. Reports.student references it. A unique student and pair_key index resolves concurrent saves. Deleting a report permits a fresh model estimate. Scores are coaching estimates and may vary between independent requests. See schema.sql for all columns.
+
+Review dependency licenses including PyMuPDF before redistribution. The examples use fictional student data.

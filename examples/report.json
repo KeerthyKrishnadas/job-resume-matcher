@@ -1,0 +1,190 @@
+{
+  "ai": true,
+  "model": "gemini-3.1-flash-lite",
+  "scoring": "semantic-v1",
+  "date": "2026-12-19T10:06:35.262Z",
+  "role": "Data Analyst",
+  "score": 85,
+  "summary": "The candidate shows strong alignment with the core responsibilities and domain requirements of the role, particularly in retail reporting and dashboard automation. The primary limitation is the lack of Power BI experience, which is a key technical requirement. To improve, the candidate should gain proficiency in Power BI and highlight their existing machine learning knowledge more explicitly.",
+  "metrics": {
+    "Skills": 80,
+    "Keywords": 85,
+    "Responsibilities": 90,
+    "Projects": 90,
+    "Education": 100,
+    "Experience": 100,
+    "Certifications": null,
+    "Domain": 95
+  },
+  "reasons": {
+    "Skills": "Candidate possesses Python, SQL, Excel, and Data Analysis skills, but lacks Power BI.",
+    "Keywords": "Strong alignment with core terminology like retail reporting, dashboarding, and automation.",
+    "Responsibilities": "Direct experience in building retail dashboards and automating reporting matches job duties.",
+    "Projects": "Retail sales dashboard project directly mirrors the primary job responsibility.",
+    "Education": "Candidate holds a Bachelor of Science, meeting the stated requirement.",
+    "Experience": "Candidate has 1 year of experience, meeting the minimum requirement.",
+    "Certifications": "No certifications were requested by the job description.",
+    "Domain": "Strong background in retail data analysis aligns perfectly with the role's focus."
+  },
+  "questions": {
+    "Technical": [
+      [
+        "How do you handle missing data in your Python scripts?",
+        "Mention libraries like Pandas and techniques like imputation or dropping rows."
+      ],
+      [
+        "Describe your process for writing complex SQL queries.",
+        "Discuss joins, subqueries, and performance optimization."
+      ],
+      [
+        "What is your experience with data visualization tools beyond Excel?",
+        "If limited, discuss your willingness to learn Power BI quickly."
+      ],
+      [
+        "How do you ensure data accuracy in automated reports?",
+        "Mention validation checks and reconciliation processes."
+      ],
+      [
+        "Explain a time you used Scikit-learn for a project.",
+        "Describe the model, the data used, and the business outcome."
+      ],
+      [
+        "How would you connect a SQL database to Power BI?",
+        "Explain the import or direct query connection methods."
+      ]
+    ],
+    "Projects": [
+      [
+        "What was the most challenging part of your retail dashboard project?",
+        "Focus on data cleaning or stakeholder requirements."
+      ],
+      [
+        "How did you determine which metrics to include in your dashboard?",
+        "Discuss alignment with business goals and user needs."
+      ],
+      [
+        "What was the impact of the automation you implemented?",
+        "Quantify time saved or error reduction."
+      ],
+      [
+        "How do you document your project workflows?",
+        "Mention README files, comments, or process maps."
+      ]
+    ],
+    "Skills": [
+      [
+        "Which statistical methods do you find most useful for retail data?",
+        "Mention trend analysis, forecasting, or descriptive statistics."
+      ],
+      [
+        "How do you stay updated with new data analysis tools?",
+        "Mention online courses, documentation, or community forums."
+      ],
+      [
+        "What is your approach to learning a new software like Power BI?",
+        "Highlight your ability to self-teach and apply existing knowledge."
+      ]
+    ],
+    "Experience": [
+      [
+        "How do you handle tight deadlines for reporting?",
+        "Discuss prioritization and communication."
+      ],
+      [
+        "Describe a time you had to explain technical data to a non-technical stakeholder.",
+        "Focus on simplifying complex concepts."
+      ]
+    ],
+    "Scenario-based": [
+      [
+        "How do you handle conflicting data requirements from different teams?",
+        "Discuss negotiation and data-driven decision making."
+      ],
+      [
+        "What would you do if a report you automated suddenly failed?",
+        "Explain your troubleshooting and communication steps."
+      ],
+      [
+        "How do you handle constructive criticism on your work?",
+        "Show openness to feedback and continuous improvement."
+      ]
+    ],
+    "HR / Behavioural": [
+      [
+        "Why are you interested in the retail sector?",
+        "Connect your interest to the fast-paced nature of retail data."
+      ],
+      [
+        "How do you manage your time during a busy project cycle?",
+        "Mention task management tools or prioritization techniques."
+      ]
+    ]
+  },
+  "tips": {
+    "Professional summary": "Refine your summary to highlight specific retail data outcomes.",
+    "Technical skills": "Add Power BI to your technical skills list if you have any exposure.",
+    "Project descriptions": "Detail the specific tools used in your dashboard project.",
+    "Skill evidence": "Provide concrete examples of how your Scikit-learn skills were applied.",
+    "Relevant keywords": "Incorporate industry-specific keywords like 'data reconciliation' or 'KPI tracking'.",
+    "Experience and certifications": "Emphasize the impact of your 1-year internship on team efficiency.",
+    "Readability": "Ensure your project section uses bullet points for readability."
+  },
+  "required": [
+    "Python",
+    "SQL",
+    "Excel",
+    "Data Analysis",
+    "Power BI",
+    "DAX",
+    "Machine Learning"
+  ],
+  "preferred": [
+    "DAX",
+    "Machine Learning"
+  ],
+  "matched": [
+    "Python",
+    "SQL",
+    "Excel",
+    "Data Analysis",
+    "Machine Learning"
+  ],
+  "partial": [],
+  "missing": [
+    "Power BI",
+    "DAX"
+  ],
+  "own": [
+    "Python",
+    "SQL",
+    "Excel",
+    "Data Analysis",
+    "Statistics",
+    "Scikit-learn"
+  ],
+  "keywords": [
+    "Retail",
+    "Reporting",
+    "Dashboard",
+    "Automation",
+    "Data Analyst"
+  ],
+  "sections": {
+    "Contact": "asha@example.com",
+    "Professional summary": "Data Analyst with experience in retail reporting.",
+    "Technical skills": "Python, SQL, Excel, Data Analysis, Statistics, Scikit-learn",
+    "Education": "Bachelor of Science",
+    "Projects": "Retail sales dashboard using Python, SQL and Excel; Automated monthly reporting and reconciled sales totals.",
+    "Certifications": "Not stated",
+    "Experience": "1 year as a Data Analyst intern supporting retail teams.",
+    "Resume": "Asha Kumar\nasha@example.com\nProfessional Summary\nData Analyst with experience in retail reporting.\nSkills\nPython, SQL, Excel, Data Analysis, Statistics, Scikit-learn\nEducation\nBachelor of Science\nProjects\nRetail sales dashboard using Python, SQL and Excel\nAutomated monthly reporting and reconciled sales totals.\nExperience\n1 year as a Data Analyst intern supporting retail teams.\n"
+  },
+  "job": {
+    "Required skills": "Python, SQL, Excel, Data Analysis, Power BI",
+    "Preferred skills": "DAX, Machine Learning",
+    "Qualifications": "Bachelor of Science",
+    "Experience required": "1 year of experience",
+    "Responsibilities": "Build retail dashboards and automate monthly reporting.",
+    "Description": "Data Analyst\nRequired skills: Python, SQL, Excel, Data Analysis, Power BI\nPreferred skills: DAX, Machine Learning\nEducation: Bachelor of Science\nResponsibilities: Build retail dashboards and automate monthly reporting.\n1 year of experience\n"
+  }
+}

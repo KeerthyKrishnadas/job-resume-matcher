@@ -1,0 +1,13 @@
+Asha Kumar
+asha@example.com
+Professional Summary
+Data Analyst with experience in retail reporting.
+Skills
+Python, SQL, Excel, Data Analysis, Statistics, Scikit-learn
+Education
+Bachelor of Science
+Projects
+Retail sales dashboard using Python, SQL and Excel
+Automated monthly reporting and reconciled sales totals.
+Experience
+1 year as a Data Analyst intern supporting retail teams.

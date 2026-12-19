@@ -1,0 +1,121 @@
+import os, re, json, hashlib, unicodedata, secrets
+from pathlib import Path
+import dj_database_url
+import requests
+from django.conf import settings
+
+url=os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL")
+if not settings.configured:
+    settings.configure(
+        SECRET_KEY=os.getenv("DJANGO_SECRET_KEY") or secrets.token_urlsafe(48),
+        ROOT_URLCONF=__name__,ALLOWED_HOSTS=["*"],DEBUG=False,
+        INSTALLED_APPS=["rest_framework"],
+        DATABASES={"default":dj_database_url.parse(url or "sqlite:///:memory:")},
+        REST_FRAMEWORK={"DEFAULT_AUTHENTICATION_CLASSES":[],"UNAUTHENTICATED_USER":None,
+         "DEFAULT_RENDERER_CLASSES":["rest_framework.renderers.JSONRenderer"]},
+        DATA_UPLOAD_MAX_MEMORY_SIZE=4500000)
+from django.core.wsgi import get_wsgi_application
+app=get_wsgi_application()
+from django.db import connection,transaction
+from django.urls import path
+from django.http import JsonResponse
+from rest_framework.decorators import api_view
+from google.oauth2.id_token import verify_firebase_token
+from google.auth.transport.requests import Request
+from analysis import parse,generate,assemble,spec
+
+def query(sql,*args):
+    with connection.cursor() as c:
+        c.execute(sql,args)
+        return c.fetchall() if c.description else []
+
+def respond(data,status=200):
+    return JsonResponse(data,status=status,headers={"Cache-Control":"private, no-store"})
+
+def fail(msg,status=400):
+    return respond({"detail":msg},status)
+
+def pair_key(uid,*texts):
+    items=[uid]+[" ".join(unicodedata.normalize("NFC",s).split()) for s in texts]
+    return hashlib.sha256(json.dumps(items,ensure_ascii=False,separators=(",",":")).encode()).hexdigest()
+
+def identity(header,project):
+    if not project or not header.startswith("Bearer "): raise ValueError
+    token=verify_firebase_token(header[7:],Request(),audience=project)
+    if (token["iss"]!="https://securetoken.google.com/"+project or not token["sub"]
+        or not token["email_verified"] or token["firebase"]["sign_in_provider"]!="google.com"):
+        raise ValueError
+    return "firebase:"+token["sub"],token["email"]
+
+def analyse(uid,body,sample):
+    resume,job=spec["library"]["sample"] if sample else (body.get("resume"),body.get("job"))
+    for s in [resume,job]:
+        if not isinstance(s,str) or len(s)>60000 or len(s.split())<3:
+            return fail("Provide 3 or more words and up to 60,000 characters per document.")
+    key=pair_key(uid,resume,job)
+    def find():
+        rows=query("SELECT result FROM reports WHERE student=%s AND pair_key=%s",uid,key)
+        if rows: return respond(dict(json.loads(rows[0][0]),reused=True))
+    if not sample:
+        cached=find()
+        if cached: return cached
+        for rid,raw in query("SELECT id,result FROM reports WHERE student=%s AND pair_key IS NULL ORDER BY id DESC",uid):
+            old=json.loads(raw)
+            if old.get("scoring")=="semantic-v1" and pair_key(uid,old["sections"]["Resume"],old["job"]["Description"])==key:
+                return respond(dict(old,reused=True))
+    try:
+        result=assemble(generate(resume,job),resume,job)
+    except requests.HTTPError as e:
+        return fail("Gemini unavailable. Please retry later. No report was saved.",429 if e.response.status_code==429 else 503)
+    except Exception:
+        return fail("Gemini could not finish this report. Please retry later. No report was saved.",503)
+    if sample: return respond(dict(result,date="Sample report"))
+    saved=query("INSERT INTO reports(student,role,score,created,result,pair_key) VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT(student,pair_key) DO NOTHING RETURNING id",
+        uid,result["role"],result["score"],result["date"],json.dumps(result),key)
+    return respond(result) if saved else find() or fail("Report removed. Retry.",409)
+
+@api_view(["GET","POST","DELETE"])
+def portal(request):
+    route=request.GET.get("route","")
+    method=request.method
+    project=os.getenv("FIREBASE_PROJECT_ID")
+    if method!="GET" and (request.headers.get("X-Portal")!="student" or request.headers.get("Origin")!="https://"+request.get_host()):
+        return fail("Invalid request.",403)
+    if route=="config" and method=="GET":
+        if not project: return fail("Firebase unavailable.",503)
+        return respond(dict(projectId=project,apiKey=os.getenv("FIREBASE_API_KEY"),appId=os.getenv("FIREBASE_APP_ID"),authDomain=project+".firebaseapp.com"))
+    if route=="health":
+        try:
+            query("SELECT student,pair_key FROM reports JOIN students ON students.id=student LIMIT 0")
+            return respond(dict(database="ready",backend="Django REST Framework"))
+        except Exception: return fail("Database unavailable.",503)
+    try: uid,email=identity(request.headers.get("Authorization",""),project)
+    except Exception: return fail("Please sign in with Google.",401)
+    rows=query("SELECT name FROM students WHERE id=%s",uid)
+    if route=="me" and method=="GET": return respond(dict(name=rows[0][0] if rows else None,email=email))
+    if route=="profile" and method=="POST":
+        name=request.data.get("name")
+        if not isinstance(name,str) or not name.strip() or len(name)>80: return fail("Enter your full name.")
+        query("INSERT INTO students(id,name) VALUES(%s,%s) ON CONFLICT(id) DO UPDATE SET name=excluded.name",uid,name.strip())
+        return respond(dict(name=name.strip(),email=email))
+    if not rows: return fail("Complete your student profile first.",403)
+    if route=="extract" and method=="POST":
+        try:
+            text=parse(request.FILES["file"])
+            if not text.strip() or len(text)>60000: raise ValueError
+            return respond(dict(text=text))
+        except Exception: return fail("Cannot read this document.")
+    if route=="history" and method=="GET":
+        return respond(dict(rows=query("SELECT id,role,score,created FROM reports WHERE student=%s ORDER BY id DESC",uid),ai=bool(os.getenv("GEMINI_API_KEY"))))
+    if (route,method) in [("sample","GET"),("analyse","POST")]:
+        return analyse(uid,request.data,route=="sample")
+    if re.fullmatch(r"report/\d{1,10}",route):
+        rid=int(route.split("/")[1])
+        if method=="DELETE" and query("DELETE FROM reports WHERE student=%s AND id=%s RETURNING id",uid,rid):
+            return respond({})
+        if method=="GET":
+            rows=query("SELECT result FROM reports WHERE student=%s AND id=%s",uid,rid)
+            if rows: return respond(json.loads(rows[0][0]))
+    return fail("Report unavailable.",404)
+
+urlpatterns=[path("api/portal",portal),path("",portal),path("api/portal.py",portal)]
