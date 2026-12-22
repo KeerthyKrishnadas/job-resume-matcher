@@ -56,3 +56,10 @@ iframe[title="Google Search suggestions"]{display:block;width:100%;border:0;heig
 .answer small{color:#635c52}
 .customRole{color:#924600;text-decoration:underline;padding:4px 0 12px;display:block;font-size:14px}
 @media print{.answer:empty,.answer:has(button){display:none}}
+
+#credentials label{margin-top:12px}
+#credentials input{background:white;border:1px solid #cecbc5;margin-bottom:3px}
+#credentials input:focus{outline:2px solid #df820d}
+.access button{flex:1}
+.localExit{font-size:14px;padding:8px 10px;border:1px solid #cabeb2}
+@media(max-width:520px){body:not(.locked):has(.localExit) .brand div{display:none}.localExit{padding:6px}}

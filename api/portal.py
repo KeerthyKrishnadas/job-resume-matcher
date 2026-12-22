@@ -48,7 +48,10 @@ def identity(header,project):
         raise ValueError
     return "firebase:"+token["sub"],token["email"]
 
-def analyse(uid,body,sample,offline=False):
+def analyse(uid,body,sample,offline=False,vault=None):
+    if offline:
+        from offline_accounts import encode,decode
+        if vault is None: return fail("Sign in again.",401)
     resume,job=spec["library"]["sample"] if sample else (body.get("resume"),body.get("job"))
     for s in [resume,job]:
         if not isinstance(s,str) or len(s)>60000 or len(s.split())<3:
@@ -56,12 +59,12 @@ def analyse(uid,body,sample,offline=False):
     key=pair_key(uid,resume,job)
     def find():
         rows=query("SELECT result FROM reports WHERE student=%s AND pair_key=%s",uid,key)
-        if rows: return respond(dict(json.loads(rows[0][0]),reused=True))
+        if rows: return respond(dict(decode(vault,rows[0][0]) if offline else json.loads(rows[0][0]),reused=True))
     if not sample:
         cached=find()
         if cached: return cached
         for rid,raw in query("SELECT id,result FROM reports WHERE student=%s AND pair_key IS NULL ORDER BY id DESC",uid):
-            old=json.loads(raw)
+            old=decode(vault,raw) if offline else json.loads(raw)
             if old.get("scoring")=="semantic-v1" and pair_key(uid,old["sections"]["Resume"],old["job"]["Description"])==key:
                 return respond(dict(old,reused=True))
     try:
@@ -78,7 +81,8 @@ def analyse(uid,body,sample,offline=False):
         return fail("AI could not finish this report. Please retry later. No report was saved.",503)
     if sample: return respond(dict(result,date="Sample report"))
     saved=query("INSERT INTO reports(student,role,score,created,result,pair_key) VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT(student,pair_key) DO NOTHING RETURNING id",
-        uid,result["role"],result["score"],result["date"],json.dumps(result),key)
+        uid,encode(vault,[result["role"],result["score"]]) if offline else result["role"],
+        0 if offline else result["score"],result["date"],encode(vault,result) if offline else json.dumps(result),key)
     return respond(result) if saved else find() or fail("Report removed. Retry.",409)
 
 @api_view(["GET","POST","DELETE"])
@@ -97,9 +101,34 @@ def portal(request):
             query("SELECT student,pair_key FROM reports JOIN students ON students.id=student LIMIT 0")
             return respond(dict(database="ready",backend="Django REST Framework"))
         except Exception: return fail("Database unavailable.",503)
-    try: uid,email=("local","") if offline else identity(request.headers.get("Authorization",""),project)
-    except Exception: return fail("Please sign in with Google.",401)
-    admin=email.casefold() in {e.strip().casefold() for e in os.getenv("ADMIN_EMAILS","").split(",") if e.strip()}
+    vault=None
+    if offline:
+        from offline_accounts import create_account,login,session,encode,decode
+        token=request.headers.get("X-Local-Session","")
+        if method=="POST" and route in ("register","login","adminlogin"):
+            body=request.data
+            if not isinstance(body,dict): return fail("Invalid request.")
+            try:
+                if route=="register":
+                    create_account(body.get("name"),body.get("email"),body.get("password"))
+                    return respond({"registered":True},201)
+                return respond({"session":login(body.get("email"),body.get("password"),
+                                              "admin" if route=="adminlogin" else "student")})
+            except ValueError as exc: return fail(str(exc))
+        if method=="POST" and route=="logout":
+            session(token,logout=True)
+            return respond({})
+        account=session(token)
+        if not account: return fail("Please sign in again.",401)
+        uid,email,vault=account.uid,account.email,account.vault
+        admin=account.kind=="admin"
+        if admin:
+            if route=="me" and method=="GET": return respond(dict(name="Administrator",admin=True))
+            if route!="admin" or method!="GET":return fail("Statistics only.",403)
+    else:
+        try: uid,email=identity(request.headers.get("Authorization",""),project)
+        except Exception: return fail("Please sign in with Google.",401)
+        admin=email.casefold() in {e.strip().casefold() for e in os.getenv("ADMIN_EMAILS","").split(",") if e.strip()}
     if route=="admin" and method=="GET":
         if not admin: return fail("Admin access required.",403)
         totals=query("SELECT (SELECT COUNT(*) FROM students),COUNT(*),COUNT(DISTINCT student) FROM reports")[0]
@@ -107,7 +136,7 @@ def portal(request):
     rows=query("SELECT name FROM students WHERE id=%s",uid)
     if offline and route=="me" and method=="GET":
         import local_model
-        return respond(dict(name=rows[0][0],email="",admin=False,model=local_model.MODEL))
+        return respond(dict(name=rows[0][0],email=email,admin=False,model=local_model.MODEL))
     if route=="me" and method=="GET": return respond(dict(name=rows[0][0] if rows else None,email=email,admin=admin))
     if route=="profile" and method=="POST":
         name=request.data.get("name")
@@ -127,7 +156,7 @@ def portal(request):
             records=query("SELECT result FROM reports WHERE student=%s AND pair_key=%s",uid,key)
             if not records: return fail("Report no longer available.",404)
             old=records[0][0]
-            record=json.loads(old)
+            record=decode(vault,old)
             if record.get("questions"): return respond(record["questions"])
             resume,job=record["sections"]["Resume"],record["job"]["Description"]
         try: groups=interview(resume,job)
@@ -135,7 +164,7 @@ def portal(request):
         if old:
             record.update(questions=groups,pendingInterview=False)
             query("UPDATE reports SET result=%s WHERE student=%s AND pair_key=%s AND result=%s",
-                json.dumps(record),uid,key,old)
+                encode(vault,record),uid,key,old)
         return respond(groups)
     if route=="answer" and method=="POST":
         from answers import answer
@@ -144,14 +173,14 @@ def portal(request):
                 key=pair_key(uid,request.data["resume"],request.data["job"])
                 records=query("SELECT result FROM reports WHERE student=%s AND pair_key=%s",uid,key)
                 if records:
-                    record=json.loads(records[0][0])
+                    record=decode(vault,records[0][0])
                     entry=next((item for group in record["questions"].values() for item in group if item[0]==request.data["question"]),None)
                     if entry:
                         if len(entry)>2:return respond({"answer":entry[2]})
                         reply=answer(dict(request.data,missing=record["missing"]),True)
                         entry.append(reply)
                         query("UPDATE reports SET result=%s WHERE student=%s AND pair_key=%s AND result=%s",
-                              json.dumps(record),uid,key,records[0][0])
+                              encode(vault,record),uid,key,records[0][0])
                         return respond({"answer":reply})
             return respond({"answer":answer(request.data,offline)})
         except ValueError: return fail("Check the question and resume length.")
@@ -174,16 +203,19 @@ def portal(request):
             return respond(dict(text=text))
         except Exception: return fail("Cannot read this document.")
     if route=="history" and method=="GET":
+        if offline:
+            rows=query("SELECT id,role,created FROM reports WHERE student=%s ORDER BY id DESC",uid)
+            return respond(dict(rows=[[rid,*decode(vault,meta),created] for rid,meta,created in rows],ai=True))
         return respond(dict(rows=query("SELECT id,role,score,created FROM reports WHERE student=%s ORDER BY id DESC",uid),ai=bool(os.getenv("GEMINI_API_KEY"))))
     if (route,method) in [("sample","GET"),("analyse","POST")]:
-        return analyse(uid,request.data,route=="sample",offline)
+        return analyse(uid,request.data,route=="sample",offline,vault)
     if re.fullmatch(r"report/\d{1,10}",route):
         rid=int(route.split("/")[1])
         if method=="DELETE" and query("DELETE FROM reports WHERE student=%s AND id=%s RETURNING id",uid,rid):
             return respond({})
         if method=="GET":
             rows=query("SELECT result FROM reports WHERE student=%s AND id=%s",uid,rid)
-            if rows: return respond(json.loads(rows[0][0]))
+            if rows: return respond(decode(vault,rows[0][0]) if offline else json.loads(rows[0][0]))
     return fail("Report unavailable.",404)
 
 urlpatterns=[path("api/portal",portal),path("",portal),path("api/portal.py",portal)]

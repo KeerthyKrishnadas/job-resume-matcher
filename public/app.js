@@ -26,8 +26,12 @@ const nav=['Home','Resume Analysis','Improvement Suggestions','Interview Prepara
 const tabs=['Overview','Skill Gap','Suggestions','Interview Questions']
 let data,historyData,mode=0,files={},draft='',busy=false,selected=-1
 async function api(path,options){
- const response=await fetch('/api/portal?route='+encodeURIComponent(path),{...options,headers:{'X-Portal':'student','Authorization':'Bearer '+await accessToken(),'Content-Type':'application/json'}})
+ const response=await fetch('/api/portal?route='+encodeURIComponent(path),{...options,headers:{'X-Portal':'student',...(offline?{'X-Local-Session':localSession}:{}),'Authorization':'Bearer '+await accessToken(),'Content-Type':'application/json'}})
  const result=await response.json()
+ if(offline&&path!=='logout'){
+  if(response.status===401&&localSession){location.reload();throw Error('Session expired.')}
+  if(response.ok)armLock()
+ }
  if(response.status===401&&!offline){await signout();throw Error('Sign in again.')}
  if(!response.ok)throw Error(typeof result.detail==='string'?result.detail:'Please check both documents.')
  return result
@@ -179,7 +183,7 @@ async function parseOnce(f){
  const body=new FormData()
  body.append('file',f)
  try{
-  const r=await fetch('/api/portal?route=extract',{method:'POST',body,headers:{'X-Portal':'student',Authorization:'Bearer '+await accessToken()}})
+  const r=await fetch('/api/portal?route=extract',{method:'POST',body,headers:{'X-Portal':'student',...(offline?{'X-Local-Session':localSession}:{}),Authorization:'Bearer '+await accessToken()}})
   if(r.ok){
    const {text}=await r.json()
    const norm=s=>s.normalize('NFC').trim().replace(/\s+/g,' ')
@@ -237,7 +241,16 @@ function login(create=false){
   }finally{button.disabled=false}
  }
 }
-async function signout(){await sdk.signOut(firebaseAuth)}
+async function signout(){
+ if(!offline)return sdk.signOut(firebaseAuth)
+ clearTimeout(idleTimer)
+ dialog.close()
+ document.body.className='locked'
+ main.innerHTML=''
+ auth.textContent='Signing out…'
+ try{await api('logout',{method:'POST',body:'{}',signal:AbortSignal.timeout(4000)})}
+ finally{localSession='';location.reload()}
+}
 async function bootstrap(){
  try{
   const [response,app,authModule]=await Promise.all([fetch('/api/portal?route=config'),import('https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js'),import('https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js')])
@@ -267,7 +280,15 @@ function profile(edit=false){
 async function enter(){
  auth.innerHTML='';document.body.className=''
  $('#avatar').textContent=student.name.split(/\s+/).map(s=>s[0]).slice(0,2).join('').toUpperCase()
- $('#avatar').onclick=()=>offline?popup('<h2>Offline workspace</h2><p>Only this computer’s local reports are available. They are separate from your online student account. Anyone using this Windows profile can reopen them.</p>'):profile(true)
+ $('#avatar').onclick=()=>offline?popup('<h2>'+esc(student.name)+'</h2><p>'+esc(student.email||'Statistics only')+'</p>'+logout):profile(true)
+ if(offline){
+  $('header').insertAdjacentHTML('beforeend',btn('Sign out','signout()','localExit'))
+  if(student.admin){
+   $('#historyBtn').remove()
+   $('.brand div').innerHTML='<strong>Administrator</strong><br>Offline workspace'
+   return adminPanel()
+  }
+ }
  if(offline)$('.brand div').innerHTML='<strong>Offline workspace</strong><br>'+esc(student.model)
  home()
 }
@@ -313,7 +334,9 @@ async function getRole(){
 }
 async function adminPanel(){
  if(busy||!student?.admin)return
- shell(4);main.innerHTML='<p role="status">Loading usage…</p>'
+ if(offline)$('nav').innerHTML=btn(icon(1)+'Usage statistics','adminPanel()','on')
+ else shell(4)
+ main.innerHTML='<p role="status">Loading usage…</p>'
  const page=main.firstChild
  try{
   const d=await api('admin')
@@ -322,4 +345,47 @@ async function adminPanel(){
  }catch(e){if(page.isConnected)page.textContent=e.message}
 }
 
-if(offline)start();else bootstrap()
+let localSession='',idleTimer
+function armLock(){
+ clearTimeout(idleTimer)
+ if(localSession)idleTimer=setTimeout(signout,30*60*1000)
+}
+function offlineLogin(view='login',email='',notice=''){
+ const create=view==='register',admin=view==='adminlogin'
+ document.body.className='locked'
+ auth.innerHTML=`<div class="welcome"><div class="kicker">SOFTRONIICS · OFFLINE</div>
+ <h1>${admin?'Portal <span>statistics.</span>':'Prepare for <span>your next role.</span>'}</h1>
+ <p>${admin?'Review student and report totals without viewing individual reports.':'Your offline reports stay on this computer. Sign out before another student uses it.'}</p></div>
+ <div class="card entry"><div class="tabs access">
+ ${[['login','Log in'],['register','Register'],['adminlogin','Admin']].map(([v,title])=>btn(title,"offlineLogin('"+v+"')",v===view?'on':'')).join('')}</div>
+ <form id="credentials">
+ <h2>${create?'Register offline':admin?'Admin login':'Student login'}</h2>
+ <small>${admin?'Use the account created with Setup Offline Admin.':'Offline accounts are separate from Google. Use a unique password.'}</small>
+ ${create?'<label>Full name<input name="studentName" maxlength="80" required autocomplete="name"></label>':''}
+ <label>Email<input name="email" type="email" required autocomplete="username" maxlength="254"></label>
+ <label>Password<input name="password" type="password" autocomplete="${create?'new':'current'}-password" minlength="12" maxlength="256" required></label>
+ ${create?'<label>Confirm password<input name="confirm" type="password" autocomplete="new-password" required></label><small>Use at least 12 characters. Lost passwords cannot be used to recover encrypted reports.</small>':''}
+ <p id="warning" role="alert"></p><button type="submit" class="primary">${create?'Create student account':admin?'View statistics':'Log in'}</button>
+ </form></div>`
+ const form=$('#credentials'),fields=form.elements,warning=$('#warning')
+ fields.email.value=email
+ warning.textContent=notice
+ form.onsubmit=async e=>{
+  e.preventDefault()
+  const password=fields.password.value,email=fields.email.value.trim()
+  if(create&&password!==fields.confirm.value){warning.textContent='Passwords do not match.';return}
+  const button=form.querySelector('button')
+  button.disabled=true
+  warning.textContent='Please wait…'
+  try{
+   const result=await api(view,{method:'POST',body:JSON.stringify({email,password,name:fields.studentName?.value})})
+   if(!form.isConnected)return
+   if(create){offlineLogin('login',email,'Account created. Log in to start.');return}
+   localSession=result.session
+   await start()
+  }catch(e){warning.textContent=e.message}
+  finally{button.disabled=false}
+ }
+}
+
+if(offline)offlineLogin();else bootstrap()

@@ -12,7 +12,11 @@ with tempfile.TemporaryDirectory() as tmp:
     api=origin+"/api/portal?route="
     assert client.get(api+"history").status_code==401
     client.headers.update({"Authorization":"Bearer "+token,"X-Portal":"student","Origin":origin})
-    assert client.get(api+"me").json()["name"]=="Offline user"
+    credentials={"email":"tester@example.com","name":"Demo","password":os.urandom(24).hex()}
+    reg=client.post(api+"register",json=credentials)
+    assert reg.status_code==201,(reg.status_code,reg.text[:200])
+    client.headers["X-Local-Session"]=client.post(api+"login",json=credentials).json()["session"]
+    assert client.get(api+"me").json()["name"]=="Demo"
     def post(path,body):
         t=time.time()
         r=client.post(api+path,json=body,timeout=600)
