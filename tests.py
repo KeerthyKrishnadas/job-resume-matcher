@@ -77,7 +77,12 @@ class TestPortal(unittest.TestCase):
         with patch.dict(os.environ,{"ADMIN_EMAILS":"a@example.com"}):
             self.assertTrue(self.get("me").json()["admin"])
             self.assertEqual(self.get("admin").json(),dict(students=1,reports=0,authors=0))
-            self.assertEqual(self.post("admin",{}).status_code,404)
+            self.assertEqual(self.post("admin",{}).status_code,403)
+            for route in ["history","report/1","sample"]:
+                self.assertEqual(self.get(route).status_code,403)
+            for route in ["profile","analyse","answer","role","extract","interview"]:
+                self.assertEqual(self.post(route,self.doc).status_code,403)
+            self.assertEqual(self.c.delete("/api/portal?route=report/1").status_code,403)
         self.assertEqual(self.post("role",{"title":""}).status_code,400)
         with patch("api.portal.role_profile",return_value={"text":"Python web developer","links":[]}) as gen:
             self.assertEqual(self.post("role",{"title":"Python developer"}).json()["text"],"Python web developer")
@@ -99,6 +104,36 @@ class TestPortal(unittest.TestCase):
         with patch("api.portal.role_profile",return_value={"text":"Custom role"}) as gen:
             self.assertEqual(self.post("role",{"title":title}).status_code,200)
             gen.assert_called_once_with(title)
+
+    @patch.dict(os.environ,{"FIREBASE_PROJECT_ID":"demo","ADMIN_EMAILS":"owner@example.org"})
+    @patch("api.portal.verify_firebase_token")
+    def test_online_providers(self,verify):
+        self.c.defaults["HTTP_AUTHORIZATION"]="Bearer test"
+        def use(uid,provider,email,verified=True):
+            verify.return_value=dict(iss="https://securetoken.google.com/demo",sub=uid,email=email,
+                                     email_verified=verified,firebase={"sign_in_provider":provider})
+        use("u1","password","student@example.org",False)
+        self.assertEqual(self.post("profile",{"name":"Fake"}).status_code,401)
+        use("u1","password","student@example.org")
+        self.assertFalse(self.post("profile",{"name":"Student","admin":True}).json()["admin"])
+        with patch("api.portal.generate",side_effect=model):
+            first=self.post("analyse",self.doc).json()
+        use("u1","google.com","student@example.org")
+        self.assertEqual(self.get("report/1").json(),first)
+        use("u2","password","other@example.org")
+        self.post("profile",{"name":"Other"})
+        self.assertEqual(self.get("report/1").status_code,404)
+        self.assertEqual(self.get("admin").status_code,403)
+        use("u3","password","owner@example.org",False)
+        self.assertEqual(self.get("admin").status_code,401)
+        for provider in ["password","google.com"]:
+            use("u3",provider,"owner@example.org")
+            self.assertEqual(self.get("admin").json(),dict(students=2,authors=1,reports=1))
+            self.assertEqual(self.get("history").status_code,403)
+            self.assertEqual(self.get("report/1").status_code,403)
+            self.assertEqual(self.post("profile",{"name":"Owner"}).status_code,403)
+        use("u3","anonymous","owner@example.org")
+        self.assertEqual(self.get("admin").status_code,401)
 
     def local_client(self):
         return Client(HTTP_ORIGIN="http://testserver",HTTP_X_PORTAL="student",**{"softroniics.offline":True})

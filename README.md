@@ -8,7 +8,7 @@ The existing HTML, CSS and JavaScript UI uses Bootstrap 5 utilities. Django and 
 
 1. Use Python 3.12 and a virtual environment. Run `pip install -r requirements.txt` and `python tests.py` from the repository root. Tests use isolated in-memory SQLite, simulated student identities and a recorded Gemini response.
 2. Create a PostgreSQL database and apply `psql "$DATABASE_URL" -f schema.sql` once. Existing Softroniics databases with pair_key already have the schema.
-3. Enable Google in Firebase Authentication. Authorize the deployment hostname. Set FIREBASE_PROJECT_ID, FIREBASE_API_KEY, FIREBASE_APP_ID, DATABASE_URL, GEMINI_API_KEY and a random DJANGO_SECRET_KEY in your Vercel environment. Never commit secrets. Use the original Firebase project and database to preserve student histories.
+3. Enable Google and Email/Password in Firebase Authentication. Authorize the deployment hostname. Set FIREBASE_PROJECT_ID, FIREBASE_API_KEY, FIREBASE_APP_ID, DATABASE_URL, GEMINI_API_KEY and a random DJANGO_SECRET_KEY in your Vercel environment. Never commit secrets. Use the original Firebase project and database to preserve student histories.
 4. With Vercel CLI installed, run `vercel link` then `vercel deploy` and `vercel deploy --prod` from this directory. Use HTTPS for sign-in and requests. The UI is served from public and calls /api/portal?route=health for database checks.
 5. Sign in, create a student profile and upload examples/resume.pdf or resume.docx with examples/job.txt. Check all report tabs, export to PDF, sign in again and reopen the report. Repeat with a separate account to check isolation.
 
@@ -35,9 +35,9 @@ Review dependency licenses including PyMuPDF before redistribution. The examples
 
 ## Registration, roles and admin
 
-Register creates a new student profile after Google verification. Log in reopens an existing account. A new user who selects Log in can switch to registration. Returning users never create duplicate profiles.
+Register with Google or email and password. Email users open the verification link, return to the portal and confirm their name. Reset forgotten passwords on the login screen. Existing Google users can add password login from their profile. Both methods use the same Firebase UID and report history. The included firebase.json enables email/password on a project already configured for Google. Deploy auth configuration separately with the Firebase CLI.
 
-To enable the read-only admin panel, set ADMIN_EMAILS in Vercel to comma-separated verified Google emails and redeploy. Empty by default. Only totals for profiles, saved reports and students with saved reports are returned. No student-level access or role assignment is exposed to the browser.
+To enable the read-only admin panel, set ADMIN_EMAILS in Vercel to comma-separated verified Firebase account emails and redeploy. Empty by default. Only totals for profiles, saved reports and students with saved reports are returned. The API restricts admin accounts to aggregate usage only, even when using the normal student login tab. Use a separate admin identity. Existing student reports remain intact but are inaccessible while an account is an admin.
 
 Under Resume Analysis choose Target role, enter a title, generate the draft, review and edit it, then analyse. The server checks public Greenhouse job boards for relevant postings updated within 90 days. It can request Google Search grounding when no matching board is available. Search dates are not a guarantee of posting age. Without sources a general draft is explicitly labeled. Gemini receives the role and public job text during generation, never the student's resume at that step. Role results are cached temporarily per server process. Reuse the same final job text to reopen a saved score. Example screenshots use a fictional profile and simulated sign-in.
 

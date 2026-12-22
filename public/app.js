@@ -223,24 +223,111 @@ async function readLocal(f){
 const auth=document.querySelector('#auth')
 
 
-let firebaseAuth, sdk, registering=false
-function login(create=false){
- registering=create
- student=null;dialog.close();main.innerHTML='';data=null;files={};draft='';historyData=null;
+let firebaseAuth,sdk,registering=false,adminRequested=false
+function authError(error){
+ return ({
+  'auth/popup-blocked':'Allow pop-ups for this site and try again.',
+  'auth/popup-closed-by-user':'Google sign-in was cancelled.',
+  'auth/invalid-email':'Enter a valid email address.',
+  'auth/weak-password':'Choose a stronger password with at least 12 characters.',
+  'auth/email-already-in-use':'Try logging in instead. Google users can add a password from their profile.',
+  'auth/too-many-requests':'Too many attempts. Please wait before trying again.',
+  'auth/requires-recent-login':'Sign out and log back in before adding a password.',
+  'auth/network-request-failed':'Check your connection and try again.',
+  'auth/invalid-credential':'Check your email and password, or try Google.',
+  'auth/operation-not-allowed':'This sign-in option is currently unavailable.'
+ })[error.code]||'Could not complete this request. Please try again.'
+}
+function login(view='login'){
+ registering=view==='register'
+ adminRequested=view==='admin'
+ student=null;dialog.close();main.innerHTML='';data=null;files={};draft='';historyData=null
  document.body.className='locked'
- auth.innerHTML='<div class="welcome"><div class="kicker">SOFTRONIICS · CAREER SERVICES</div><h1>Prepare for your <span>next role.</span></h1><p>Check your resume against a role, find skill gaps and practise personalised interview questions.</p></div><div class="card entry"><div class="tabs access">'+btn('Log in','login(false)',create?'':'on')+btn('Register','login(true)',create?'on':'')+'</div><h2>'+(create?'Create your account':'Welcome back')+'</h2><p>'+(create?'Choose a Google account and confirm your name to create your student profile.':'Sign in with your registered Google account to open your saved reports.')+'</p><button class="primary" id="google">'+(create?'Register with Google':'Continue with Google')+'</button><p id="warning" role="alert"></p><small>Only you can open your saved reports.</small></div>'
- const button=$('#google')
- button.onclick=async()=>{
-  button.disabled=true
-  try{
-   const provider=new sdk.GoogleAuthProvider()
-   provider.setCustomParameters({prompt:'select_account'})
-   await sdk.signInWithPopup(firebaseAuth,provider)
-  }catch(e){
-   if(button.isConnected)$('#warning').textContent=e.code==='auth/popup-blocked'?'Allow pop-ups for this site and try again.':e.code==='auth/unauthorized-domain'?'This domain needs approval in Firebase Authentication.':'Sign-in did not finish. Please try again.'
-  }finally{button.disabled=false}
+ auth.innerHTML=`<div class="welcome"><div class="kicker">SOFTRONIICS · CAREER SERVICES</div>
+ <h1>${adminRequested?'Portal <span>statistics.</span>':'Prepare for <span>your next role.</span>'}</h1>
+ <p>${adminRequested?'View total registrations and report usage. Student reports stay private.':'Check your resume against a role, find skill gaps and practise personalised interview questions.'}</p></div>
+ <div class="card entry onlineEntry"><div class="tabs access">${[['login','Log in'],['register','Register'],['admin','Admin']].map(([v,title])=>btn(title,"login('"+v+"')",view===v?'on':'')).join('')}</div>
+ <h2>${adminRequested?'Admin login':registering?'Create your account':'Welcome back'}</h2>
+ <form id="credentials">
+ <label>Email<input type="email" name="email" autocomplete="username" maxlength="254" required></label>
+ <label>Password<input type="password" name="password" autocomplete="${registering?'new':'current'}-password" ${registering?'minlength="12" placeholder="At least 12 characters"':''} required></label>
+ ${registering?'<label>Confirm password<input name="confirm" type="password" autocomplete="new-password" minlength="12" required></label><small>Verify your email, then confirm your name to finish registration.</small>':'<button type="button" class="resetLink" id="reset">Forgot password?</button>'}
+ <p id="warning" role="status"></p>
+ <button type="submit" class="primary">${registering?'Register with email':adminRequested?'Log in as admin':'Log in with email'}</button></form>
+ <div class="divider">or</div>
+ <button class="outline" id="google">${registering?'Register with Google':'Continue with Google'}</button>
+ <small>${adminRequested?'Only authorised accounts can view statistics.':'Already use Google? Sign in with Google to keep your reports.'}</small></div>`
+ const form=$('#credentials'),fields=form.elements,warning=$('#warning')
+ const run=async action=>{
+  const buttons=auth.querySelectorAll('button')
+  buttons.forEach(b=>b.disabled=true)
+  warning.textContent='Please wait…'
+  try{await action()}catch(e){warning.textContent=authError(e)}
+  finally{buttons.forEach(b=>b.disabled=false)}
+ }
+ form.onsubmit=e=>{
+  e.preventDefault()
+  const email=fields.email.value.trim(),password=fields.password.value
+  if(registering&&password!==fields.confirm.value){warning.textContent='Passwords do not match.';return}
+  run(async()=>{
+   if(registering)await sdk.createUserWithEmailAndPassword(firebaseAuth,email,password)
+   else await sdk.signInWithEmailAndPassword(firebaseAuth,email,password)
+  })
+ }
+ $('#google').onclick=()=>run(async()=>{
+  const provider=new sdk.GoogleAuthProvider()
+  provider.setCustomParameters({prompt:'select_account'})
+  await sdk.signInWithPopup(firebaseAuth,provider)
+ })
+ if($('#reset'))$('#reset').onclick=()=>{
+  if(!fields.email.reportValidity())return
+  run(async()=>{
+   try{await sdk.sendPasswordResetEmail(firebaseAuth,fields.email.value.trim())}
+   catch(e){if(e.code!=='auth/user-not-found')throw e}
+   warning.textContent='If the account is eligible, check your inbox for the password reset link.'
+  })
  }
 }
+async function verifyScreen(user){
+ auth.innerHTML=`<div class="welcome"><h1>Check your <span>inbox.</span></h1></div>
+ <div class="entry card"><h2>Verify your email</h2><p>Open the verification link sent to <strong>${esc(user.email)}</strong>, then return here.</p>
+ <button class="primary" id="verified">I’ve verified my email</button><p id="warning" role="status"></p>
+ <button id="resend" class="outline">Resend verification email</button>${logout}</div>`
+ const status=$('#warning'),resend=$('#resend')
+ resend.onclick=async()=>{
+  resend.disabled=true
+  try{await sdk.sendEmailVerification(user);status.textContent='Verification email sent. Check your spam folder too.'}
+  catch(e){status.textContent=authError(e)}
+  finally{resend.disabled=false}
+ }
+ $('#verified').onclick=async()=>{
+  try{
+   await sdk.reload(user)
+   if(!user.emailVerified){status.textContent='Email still unverified. Open the link first.';return}
+   await user.getIdToken(true)
+   await start()
+  }catch(e){status.textContent=authError(e)}
+ }
+ if(registering)await resend.onclick()
+}
+function addPassword(){
+ popup(`<form id="credentials"><h2>Add password login</h2><p>Keep Google login and use the same reports with ${esc(student.email)}.</p>
+ <label>New password<input name="password" type="password" autocomplete="new-password" minlength="12" required></label>
+ <label>Confirm password<input name="confirm" type="password" autocomplete="new-password" minlength="12" required></label>
+ <p id="warning" role="status"></p><button class="primary">Save password</button></form>`)
+ const form=dialog.querySelector('form')
+ form.onsubmit=async e=>{
+  e.preventDefault()
+  const fields=form.elements,warning=form.querySelector('#warning')
+  if(fields.password.value!==fields.confirm.value){warning.textContent='Passwords do not match.';return}
+  try{
+   const credential=sdk.EmailAuthProvider.credential(student.email,fields.password.value)
+   await sdk.linkWithCredential(firebaseAuth.currentUser,credential)
+   form.innerHTML='<p>Password added. Both login methods now open this account.</p>'
+  }catch(e){warning.textContent=authError(e)}
+ }
+}
+
 async function signout(){
  if(!offline)return sdk.signOut(firebaseAuth)
  clearTimeout(idleTimer)
@@ -261,6 +348,7 @@ async function bootstrap(){
   sdk.onAuthStateChanged(firebaseAuth,user=>{
    if(current&&current!==user?.uid){location.reload();return}
    current=user?.uid
+   if(user&&!user.emailVerified){verifyScreen(user);return}
    if(user){auth.innerHTML='<p role="status">Opening your account…</p>';start()}else login()
   })
  }catch{auth.innerHTML='<div class="entry card">Google sign-in is unavailable. Check your connection or contact the portal administrator.<a href="/">Try again</a></div>'}
@@ -268,7 +356,12 @@ async function bootstrap(){
 const logout='<button type="button" class="outline" onclick="signout()">Sign out</button>'
 function profile(edit=false){
  const html='<form id="profile"><h2>'+(edit?'Student profile':'Create your account')+'</h2><p>'+esc(student.email||'Student')+'</p><details><summary>How your documents are used</summary><p>Google Gemini analyses document text. Saved reports include the original text and can be deleted from report history.</p></details><label>Full name<input type="text" id="fullName" maxlength="80" required autocomplete="name"></label><p id="message" role="alert"></p><button class="primary">'+(edit?'Save changes':'Create student profile')+'</button><br>'+logout+'</form>'
- if(edit)popup(html)
+ if(edit){
+  popup(html)
+  if(!firebaseAuth.currentUser.providerData.some(p=>p.providerId==='password')){
+   $('dialog section').insertAdjacentHTML('beforeend',btn('Add password login','addPassword()','outline'))
+  }
+ }
  else auth.innerHTML='<div class="welcome"><img src="art.svg" alt=""><h1>Welcome to Softroniics</h1></div><div class="card entry">'+html+'</div>'
  $('#fullName').value=student.name||firebaseAuth.currentUser.displayName||''
  $('#profile').onsubmit=async e=>{
@@ -280,12 +373,12 @@ function profile(edit=false){
 async function enter(){
  auth.innerHTML='';document.body.className=''
  $('#avatar').textContent=student.name.split(/\s+/).map(s=>s[0]).slice(0,2).join('').toUpperCase()
- $('#avatar').onclick=()=>offline?popup('<h2>'+esc(student.name)+'</h2><p>'+esc(student.email||'Statistics only')+'</p>'+logout):profile(true)
- if(offline){
+ $('#avatar').onclick=()=>offline||student.admin?popup('<h2>'+esc(student.name)+'</h2><p>'+esc(student.email||'Statistics only')+'</p>'+logout):profile(true)
+ if(offline||student.admin){
   $('header').insertAdjacentHTML('beforeend',btn('Sign out','signout()','localExit'))
   if(student.admin){
    $('#historyBtn').remove()
-   $('.brand div').innerHTML='<strong>Administrator</strong><br>Offline workspace'
+   $('.brand div').innerHTML='<strong>Administrator</strong><br>'+(offline?'Offline workspace':'Usage statistics')
    return adminPanel()
   }
  }
@@ -296,8 +389,12 @@ async function start(){
  try{
   student=await api('me')
   window.history.replaceState(null,'','/')
+  if(adminRequested&&!student.admin){
+   auth.innerHTML='<div class="welcome"><h1>Admin access <span>required.</span></h1></div><div class="entry card"><h2>Access denied</h2><p>This account is not an administrator.</p>'+logout+'</div>'
+   return
+  }
   if(student.name)await enter()
-  else if(registering)profile()
+  else if(registering||firebaseAuth.currentUser.providerData.some(p=>p.providerId==='password'))profile()
   else { auth.innerHTML='<div class="welcome"><h1>New to <span>Softroniics?</span></h1></div><div class="card entry"><h2>No student profile yet</h2><p>Register this Google account to get started.</p>'+btn('Register','profile()','primary')+logout+'</div>' }
  }catch(e){auth.innerHTML='<div class="entry">Could not load your account. <a href="/">Try again</a></div>'}
 }
@@ -334,7 +431,7 @@ async function getRole(){
 }
 async function adminPanel(){
  if(busy||!student?.admin)return
- if(offline)$('nav').innerHTML=btn(icon(1)+'Usage statistics','adminPanel()','on')
+ if(student.admin)$('nav').innerHTML=btn(icon(1)+'Usage statistics','adminPanel()','on')
  else shell(4)
  main.innerHTML='<p role="status">Loading usage…</p>'
  const page=main.firstChild

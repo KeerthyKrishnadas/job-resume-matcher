@@ -63,3 +63,15 @@ iframe[title="Google Search suggestions"]{display:block;width:100%;border:0;heig
 .access button{flex:1}
 .localExit{font-size:14px;padding:8px 10px;border:1px solid #cabeb2}
 @media(max-width:520px){body:not(.locked):has(.localExit) .brand div{display:none}.localExit{padding:6px}}
+
+.onlineEntry{padding:clamp(18px,3vw,36px)}
+.onlineEntry .access{margin-bottom:16px}
+.onlineEntry .resetLink{padding:8px 0 0;justify-content:flex-end;color:#874200;font-size:14px}
+.onlineEntry #google{margin:0 0 12px}
+.divider{display:flex;align-items:center;gap:12px;margin:12px 0;color:#6b6157;font-size:14px}
+.divider:before,.divider:after{content:"";background:#e5ddd5;height:1px;flex:1}
+.onlineEntry #warning:empty{margin:8px 0}
+.onlineEntry #credentials input{padding:10px}
+.onlineEntry #credentials label{margin-top:6px}
+.onlineEntry .access button{white-space:nowrap}
+@media(max-width:540px){.locked:has(.onlineEntry) .welcome p{display:none}.locked:has(.onlineEntry) .welcome h1{font-size:27px}.onlineEntry .access button{font-size:14px;padding:10px 5px}}

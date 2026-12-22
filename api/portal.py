@@ -44,7 +44,8 @@ def identity(header,project):
     if not project or not header.startswith("Bearer "): raise ValueError
     token=verify_firebase_token(header[7:],Request(),audience=project)
     if (token["iss"]!="https://securetoken.google.com/"+project or not token["sub"]
-        or not token["email_verified"] or token["firebase"]["sign_in_provider"]!="google.com"):
+        or token.get("email_verified") is not True or not token.get("email")
+        or token["firebase"]["sign_in_provider"] not in ("google.com","password")):
         raise ValueError
     return "firebase:"+token["sub"],token["email"]
 
@@ -122,13 +123,13 @@ def portal(request):
         if not account: return fail("Please sign in again.",401)
         uid,email,vault=account.uid,account.email,account.vault
         admin=account.kind=="admin"
-        if admin:
-            if route=="me" and method=="GET": return respond(dict(name="Administrator",admin=True))
-            if route!="admin" or method!="GET":return fail("Statistics only.",403)
     else:
         try: uid,email=identity(request.headers.get("Authorization",""),project)
-        except Exception: return fail("Please sign in with Google.",401)
+        except Exception: return fail("Sign in with a verified email or Google account.",401)
         admin=email.casefold() in {e.strip().casefold() for e in os.getenv("ADMIN_EMAILS","").split(",") if e.strip()}
+    if admin:
+        if route=="me" and method=="GET": return respond(dict(name="Administrator",admin=True))
+        if route!="admin" or method!="GET": return fail("Statistics only.",403)
     if route=="admin" and method=="GET":
         if not admin: return fail("Admin access required.",403)
         totals=query("SELECT (SELECT COUNT(*) FROM students),COUNT(*),COUNT(DISTINCT student) FROM reports")[0]
