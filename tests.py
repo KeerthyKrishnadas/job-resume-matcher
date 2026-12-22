@@ -28,6 +28,7 @@ class TestPortal(unittest.TestCase):
     def get(self,route):
         return self.c.get("/api/portal?route="+route)
     def test_auth(self):
+        self.assertEqual(Client(HTTP_SOFTRONIICS_OFFLINE="true").get("/api/portal?route=me").status_code,401)
         self.assertEqual(self.get("health").status_code,200)
         self.assertEqual(self.get("history").status_code,401)
         self.assertEqual(Client().post("/api/portal?route=profile").status_code,403)
@@ -77,4 +78,22 @@ class TestPortal(unittest.TestCase):
         with patch("api.portal.role_profile",return_value={"text":"Python web developer","links":[]}) as gen:
             self.assertEqual(self.post("role",{"title":"Python developer"}).json()["text"],"Python web developer")
             gen.assert_called_once_with("Python developer")
+    @patch("api.portal.identity",return_value=("firebase:a","a@example.com"))
+    @patch.dict(os.environ,dict(GEMINI_API_KEY='test'))
+    def test_answers_and_custom_roles(self,auth):
+        self.assertEqual(self.post("answer",{}).status_code,403)
+        self.post("profile",{"name":"Asha"})
+        self.assertEqual(self.post("answer",{}).status_code,400)
+        with patch("answers.requests.post") as call:
+            call.return_value.json.return_value={"candidates":[{"content":{"parts":[{"text":"I used SQL to reconcile retail sales."}]}}]}
+            response=self.post("answer",dict(self.doc,role="Analyst",question="Tell me about your project"))
+            self.assertEqual(response.json()["answer"],"I used SQL to reconcile retail sales.")
+            prompt=str(call.call_args.kwargs["json"])
+            self.assertIn("Retail sales dashboard",prompt)
+            self.assertNotIn("asha@example.com",prompt)
+        title="Children-s Book Editor & Illustrator"
+        with patch("api.portal.role_profile",return_value={"text":"Custom role"}) as gen:
+            self.assertEqual(self.post("role",{"title":title}).status_code,200)
+            gen.assert_called_once_with(title)
+
 if __name__=="__main__": unittest.main()

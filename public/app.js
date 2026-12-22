@@ -1,3 +1,11 @@
+const offline=!!document.querySelector('meta[name="offline"]')
+let localKey=''
+if(offline){
+ localKey=location.hash.slice(1)||sessionStorage.getItem('portalKey')||''
+ sessionStorage.setItem('portalKey',localKey)
+ window.history.replaceState(null,'','/')
+}
+async function accessToken(){return offline?localKey:firebaseAuth.currentUser.getIdToken()}
 const $=s=>document.querySelector(s), main=$('article'), dialog=$('dialog')
 const paths=[
 'M3 11 12 3l9 8M5 10v11h5v-7h4v7h5V10',
@@ -18,9 +26,9 @@ const nav=['Home','Resume Analysis','Improvement Suggestions','Interview Prepara
 const tabs=['Overview','Skill Gap','Suggestions','Interview Questions']
 let data,historyData,mode=0,files={},draft='',busy=false,selected=-1
 async function api(path,options){
- const response=await fetch('/api/portal?route='+encodeURIComponent(path),{...options,headers:{'X-Portal':'student','Authorization':'Bearer '+await firebaseAuth.currentUser.getIdToken(),'Content-Type':'application/json'}})
+ const response=await fetch('/api/portal?route='+encodeURIComponent(path),{...options,headers:{'X-Portal':'student','Authorization':'Bearer '+await accessToken(),'Content-Type':'application/json'}})
  const result=await response.json()
- if(response.status===401){await signout();throw Error('Sign in again.')}
+ if(response.status===401&&!offline){await signout();throw Error('Sign in again.')}
  if(!response.ok)throw Error(typeof result.detail==='string'?result.detail:'Please check both documents.')
  return result
 }
@@ -42,7 +50,7 @@ function home(){
 async function sample(){
  if(busy)return
  busy=true
- main.innerHTML='<div class="loading center"><h2>Preparing a sample Gemini report…</h2><progress></progress></div>'
+ main.innerHTML='<div class="loading center"><h2>Preparing a sample report…</h2><progress></progress></div>'
  try{data=await api('sample');report(0)}catch(e){if(student){home();popup('<p>'+esc(e.message)+'</p>')}}finally{busy=false}
 }
 
@@ -69,7 +77,7 @@ function choose(id,selection){
 let target=0
 function upload(next=0){
  target=next;shell(1,true)
- main.innerHTML='<h2>Analyse Your Resume</h2><p>Upload your resume and choose a target role or provide a job description to '+(next?'generate your '+tabs[next].toLowerCase():'get a detailed analysis')+'.</p><div class="grid"><div class="card"><h3>Upload Resume *</h3>PDF or DOCX (Max 10 MB)'+drop('resume')+'</div><div class="card"><h3>Job target *</h3><div class="tabs small">'+['Paste JD','Upload file','Target role'].map((s,i)=>btn(s,'mode='+i+';upload(target)',i===mode?'on':'')).join('')+'</div>'+(mode===2?roleForm():mode?drop('description')+'<small>PDF, DOCX or TXT · Max 10 MB</small>':'<textarea aria-label="Job description" placeholder="Start with the job title, then add required skills, preferred skills and responsibilities…" oninput="draft=this.value">'+esc(draft)+'</textarea>')+'</div></div><div class="center"><p id="error" role="alert"></p>'+btn('✦ Analyse Resume','run()','primary')+'<p><small>Reports and extracted text are saved to your student account. Delete them from the bell.</small></p></div>'
+ main.innerHTML='<h2>Analyse Your Resume</h2><p>Upload your resume and choose a target role or provide a job description to '+(next?'generate your '+tabs[next].toLowerCase():'get a detailed analysis')+'.</p><div class="grid"><div class="card"><h3>Upload Resume *</h3>PDF or DOCX (Max 10 MB)'+drop('resume')+'</div><div class="card"><h3>Job target *</h3><div class="tabs small">'+['Paste JD','Upload file','Target role'].map((s,i)=>btn(s,'mode='+i+';upload(target)',i===mode?'on':'')).join('')+'</div>'+(mode===2?roleForm():mode?drop('description')+'<small>PDF, DOCX or TXT · Max 10 MB</small>':'<textarea aria-label="Job description" placeholder="Start with the job title, then add required skills, preferred skills and responsibilities…" oninput="draft=this.value">'+esc(draft)+'</textarea>')+'</div></div><div class="center"><p id="error" role="alert"></p>'+btn('✦ Analyse Resume','run()','primary')+'<p><small>Reports and extracted text are saved '+(offline?'on this computer':'to your student account')+'. Delete them from the bell.</small></p></div>'
  if(mode===2){
   $('#roleTitle').value=roleTitle
   const frame=$('#reference iframe')
@@ -83,7 +91,7 @@ async function run(){
  busy=true
  main.innerHTML='<div class="loading center"><img src="art.svg" alt=""><h2>Analysing Your Resume…</h2><p>Extracting information, matching skills, and generating insights.</p><div class="card row wrap between">'+['Extracting Resume Details','Processing Job Description','Matching & Analysis','Generating Report'].map(s=>'<small>'+s+'</small>').join('')+'</div><br><progress></progress></div>'
  try{
- main.querySelector('p').textContent='Gemini is reviewing your resume and preparing your interview questions…'
+ main.querySelector('p').textContent=offline?'Ollama is working on this computer. This may take several minutes.':'Reviewing your resume and preparing your interview questions…'
  const [resume,job]=await Promise.all([extract(files.resume),mode===2?roleDraft:mode?extract(files.description):draft])
  const body=JSON.stringify({resume,job})
  const result=await api('analyse',{method:'POST',body})
@@ -93,7 +101,7 @@ async function run(){
 }
 function overview(){
  const d=data
- return (d.summary?'<div class="hint"><h3>Gemini assessment</h3>'+esc(d.summary)+'</div>':'')+'<div class="grid"><div class="card"><h3>Key Findings</h3><p>✓ Matched skills · '+list(d.matched)+'</p><p>Missing requirements · '+list(d.missing.filter(s=>!d.preferred.includes(s)))+'</p><p>Related skills · '+list(d.partial)+'</p><p>Missing preferred skills · '+list(d.missing.filter(s=>d.preferred.includes(s)))+'</p></div><div class="card green"><h3>Next Steps</h3>'+['Review improvement suggestions','Prepare for the interview','Update your resume and re-analyse'].map((s,i)=>btn(s,['report(2)','report(3)','upload()'][i])).join('')+'</div></div><div class="card"><h3>Score breakdown</h3>'+Object.entries(d.metrics).map(([k,v])=>'<div class="row between">'+esc(k)+'<b>'+(v===null?'Not assessed':v+'%')+'</b></div>'+(d.reasons?'<p>'+esc(d.reasons[k])+'</p>':'')).join('')+'<small>'+(d.scoring?'Gemini estimates the overall fit from the evidence for the role. Individual ratings explain the assessment and are not averaged. Submitting the same extracted text retrieves this saved report.':'This saved score was calculated using the previous weighted matching method.')+'</small></div>'+[['Resume',d.sections],['Job description',d.job]].map(([title,o])=>'<details class="screen card"><summary>'+title+' · extracted sections</summary>'+Object.entries(o).map(([k,v])=>'<b>'+esc(k)+'</b><pre>'+esc(v)+'</pre>').join('')+'</details>').join('')
+ return (d.summary?'<div class="hint"><h3>AI assessment</h3>'+esc(d.summary)+'</div>':'')+'<div class="grid"><div class="card"><h3>Key Findings</h3><p>✓ Matched skills · '+list(d.matched)+'</p><p>Missing requirements · '+list(d.missing.filter(s=>!d.preferred.includes(s)))+'</p><p>Related skills · '+list(d.partial)+'</p><p>Missing preferred skills · '+list(d.missing.filter(s=>d.preferred.includes(s)))+'</p></div><div class="card green"><h3>Next Steps</h3>'+['Review improvement suggestions','Prepare for the interview','Update your resume and re-analyse'].map((s,i)=>btn(s,['report(2)','report(3)','upload()'][i])).join('')+'</div></div><div class="card"><h3>Score breakdown</h3>'+Object.entries(d.metrics).map(([k,v])=>'<div class="row between">'+esc(k)+'<b>'+(v===null?'Not assessed':v+'%')+'</b></div>'+(d.reasons?'<p>'+esc(d.reasons[k])+'</p>':'')).join('')+'<small>'+(d.scoring?'AI estimates the overall fit from the evidence for the role. Individual ratings explain the assessment and are not averaged. Submitting the same extracted text retrieves this saved report.':'This saved score was calculated using the previous weighted matching method.')+'</small></div>'+[['Resume',d.sections],['Job description',d.job]].map(([title,o])=>'<details class="screen card"><summary>'+title+' · extracted sections</summary>'+Object.entries(o).map(([k,v])=>'<b>'+esc(k)+'</b><pre>'+esc(v)+'</pre>').join('')+'</details>').join('')
 }
 function gap(){
  const d=data
@@ -102,14 +110,27 @@ function gap(){
 function tips(){
  return '<div class="card"><h3>Resume Improvement Suggestions</h3>'+Object.entries(data.tips).map(([k,v])=>'<b>'+esc(k)+'</b><p>'+esc(v)+'</p>').join('')+'</div>'
 }
+function answerMarkup(text){
+ return '<b>Sample answer</b><p>'+esc(text)+'</p><small>Check the details against your experience and practise in your own words.</small>'
+}
+async function showAnswer(button,i,n){
+ const current=data,item=Object.values(current.questions)[i][n]
+ const resume=current.sections?.Resume||Object.values(current.sections||{}).join(' ')
+ button.disabled=true;button.textContent='Preparing your answer…'
+ try{
+  const {answer}=await api('answer',{method:'POST',body:JSON.stringify({resume,role:current.role,question:item[0]})})
+  item[2]=answer
+  if(current===data)document.querySelectorAll('[data-answer="'+i+'-'+n+'"]').forEach(el=>el.innerHTML=answerMarkup(answer))
+ }catch(e){button.disabled=false;button.textContent=e.message+' Retry'}
+}
 function questions(idx=-1,printMode=false){
  let groups=Object.entries(data.questions)
- return '<div class="card">'+groups.map(([k,items],i)=>idx<0||idx===i?'<details open><summary>'+esc(k)+' Questions ('+items.length+')</summary>'+items.map(([q,h],n)=>'<div class="question"><b>'+(n+1)+'. '+esc(q)+'</b><div class="hint"><b>What the interviewer expects</b><br>'+esc(h)+'</div></div>').join('')+'</details>':'').join('')+'</div>'
+ return '<div class="card">'+groups.map(([k,items],i)=>idx<0||idx===i?'<details open><summary>'+esc(k)+' Questions ('+items.length+')</summary>'+items.map(([q,h,a],n)=>'<div class="question"><b>'+(n+1)+'. '+esc(q)+'</b><div class="hint"><b>What the interviewer expects</b><br>'+esc(h)+'</div><div class="answer" data-answer="'+i+'-'+n+'">'+(a?answerMarkup(a):btn('Show sample answer','showAnswer(this,'+i+','+n+')','outline'))+'</div></div>').join('')+'</details>':'').join('')+'</div>'
 }
 function report(tab,idx=-1){
  shell(tab<2?1:tab)
  const d=data
- const score='<div class="row wrap"><div class="ring" style="--n:'+d.score+'%"><div>'+d.score+'/100</div></div><div><h3>Compatibility Score</h3><b class="green">'+(d.score>=80?'Strong match':d.score>=60?'Good match':'Needs improvement')+'</b></div><div class="metrics center">'+['Skills','Projects','Education','Experience'].map(k=>'<small>'+k+' Match<strong>'+(d.metrics[k]===null?'—':d.metrics[k]+'%')+'</strong></small>').join('')+'</div></div><small>Estimated compatibility only. Commercial ATS results may differ. · '+(d.scoring?'Gemini semantic similarity':d.ai?'Legacy automated score · Gemini feedback':'Legacy automated score')+'</small>'
+ const score='<div class="row wrap"><div class="ring" style="--n:'+d.score+'%"><div>'+d.score+'/100</div></div><div><h3>Compatibility Score</h3><b class="green">'+(d.score>=80?'Strong match':d.score>=60?'Good match':'Needs improvement')+'</b></div><div class="metrics center">'+['Skills','Projects','Education','Experience'].map(k=>'<small>'+k+' Match<strong>'+(d.metrics[k]===null?'—':d.metrics[k]+'%')+'</strong></small>').join('')+'</div></div><small>Estimated compatibility only. Commercial ATS results may differ. · '+(d.scoring?'AI semantic similarity':d.ai?'Legacy automated score · AI feedback':'Legacy automated score')+'</small>'
  main.innerHTML='<div class="row between wrap d-flex justify-content-between flex-wrap"><div><h2>'+['Resume Analysis – '+esc(d.role),'Skill Gap Analysis & Improvements','Improvement Suggestions','Expected Interview Questions'][tab]+'</h2><p>'+(d.reused?'Same resume and job · Saved report from ':'')+esc(displayDate(d.date))+'</p></div>'+btn(icon(9)+' Export PDF','window.print()','outline')+'</div><div class="screen">'+(!tab?score:'')+'<div class="tabs">'+tabs.map((s,i)=>btn(s,'report('+i+')',tab===i?'on':'')).join('')+'</div><br>'+[overview(),'<div class="grid">'+gap()+tips()+'</div>','<div class="hint">Strengths · '+list(d.matched)+'<br>Keywords to review · '+list(d.keywords)+'</div>'+tips(),'<div class="grid prep"><div class="card">'+['All Questions',...Object.keys(d.questions)].map((s,i)=>btn(esc(s)+' ('+(i?d.questions[s].length:20)+')','report(3,'+(i-1)+')',idx===i-1?'on':'')).join('')+'</div>'+questions(idx)+'</div>'][tab]+'</div><div class="print"><h2>Softroniics · '+esc(d.role)+'</h2>'+score+overview()+gap()+tips()+questions()+'</div>'
 }
 function popup(html){$('dialog section').innerHTML=html;dialog.showModal()}
@@ -137,7 +158,7 @@ async function parseOnce(f){
  const body=new FormData()
  body.append('file',f)
  try{
-  const r=await fetch('/api/portal?route=extract',{method:'POST',body,headers:{'X-Portal':'student',Authorization:'Bearer '+await firebaseAuth.currentUser.getIdToken()}})
+  const r=await fetch('/api/portal?route=extract',{method:'POST',body,headers:{'X-Portal':'student',Authorization:'Bearer '+await accessToken()}})
   if(r.ok){
    const {text}=await r.json()
    const norm=s=>s.normalize('NFC').trim().replace(/\s+/g,' ')
@@ -225,7 +246,8 @@ function profile(edit=false){
 async function enter(){
  auth.innerHTML='';document.body.className=''
  $('#avatar').textContent=student.name.split(/\s+/).map(s=>s[0]).slice(0,2).join('').toUpperCase()
- $('#avatar').onclick=()=>profile(true)
+ $('#avatar').onclick=()=>offline?popup('<h2>Offline workspace</h2><p>Only this computer’s local reports are available. They are separate from your online student account. Anyone using this Windows profile can reopen them.</p>'):profile(true)
+ if(offline)$('.brand div').innerHTML='<strong>Offline workspace</strong><br>Local Ollama'
  home()
 }
 async function start(){
@@ -241,7 +263,14 @@ window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
 let roleTitle='',roleDraft='',reference=null,looking=false
 function roleForm(){
  const sources=reference?.links||[]
- return '<p class="roleNote">No job description? Enter a role and review Gemini’s draft before scoring.</p><label>Target role<input type="text" maxlength="100" placeholder="Junior Data Analyst" id="roleTitle" list="roles" oninput="changeRole(this.value)"></label><datalist id="roles">'+['Data Analyst','Python Developer','Data Scientist','UI/UX Designer','Digital Marketing Executive','Full Stack Developer'].map(t=>'<option>'+t+'</option>').join('')+'</datalist><button type="button" class="outline" id="generate" onclick="getRole()" '+(looking?'disabled':'')+'>'+(looking?'Finding role requirements…':'Generate description')+'</button><div id="reference">'+(reference?'<p class="roleNote">'+(sources.length?'Gemini · Web sources checked '+esc(reference.date)+'. Posting dates may vary.':'General Gemini draft · Recent postings could not be verified.')+'</p>'+sources.map(({title,url})=>'<a class="source" target="_blank" rel="noopener noreferrer" href="'+esc(url).replaceAll('"','&quot;')+'">'+esc(title)+'</a>').join(' ')+(reference.suggestions?'<iframe title="Google Search suggestions" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer"></iframe>':'')+'<textarea aria-label="Generated job description" oninput="roleDraft=this.value">'+esc(roleDraft)+'</textarea><small>ATS-style estimate for this draft. Edit it to match your goals.</small>':'')+'</div>'
+ return '<p class="roleNote">No job description? Choose a suggestion or type any job title, then review the draft before scoring.</p><label>Target role<input type="text" maxlength="100" placeholder="Type any role, e.g. Supply Chain Coordinator" id="roleTitle" list="roles" oninput="changeRole(this.value)"></label><datalist id="roles">'+['Data Analyst','Python Developer','Data Scientist','UI/UX Designer','Digital Marketing Executive','Full Stack Developer'].map(t=>'<option>'+t+'</option>').join('')+'</datalist><button type="button" class="customRole" onclick="customRole()">Other · Enter a custom role</button><button type="button" class="outline" id="generate" onclick="getRole()" '+(looking?'disabled':'')+'>'+(looking?'Finding role requirements…':'Generate description')+'</button><div id="reference">'+(reference?'<p class="roleNote">'+(sources.length?'Web sources checked '+esc(reference.date)+'. Posting dates may vary.':offline?'Offline draft · Based on local model knowledge, without live job listings.':'General draft · Recent postings could not be verified.')+'</p>'+sources.map(({title,url})=>'<a class="source" target="_blank" rel="noopener noreferrer" href="'+esc(url).replaceAll('"','&quot;')+'">'+esc(title)+'</a>').join(' ')+(reference.suggestions?'<iframe title="Google Search suggestions" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer"></iframe>':'')+'<textarea aria-label="Generated job description" oninput="roleDraft=this.value">'+esc(roleDraft)+'</textarea><small>ATS-style estimate for this draft. Edit it to match your goals.</small>':'')+'</div>'
+}
+function customRole(){
+ const field=$('#roleTitle')
+ field.removeAttribute('list')
+ field.value=''
+ changeRole('')
+ field.focus()
 }
 function changeRole(value){
  roleTitle=value;roleDraft='';reference=null;$('#reference').innerHTML=''
@@ -272,4 +301,4 @@ async function adminPanel(){
  }catch(e){if(page.isConnected)page.textContent=e.message}
 }
 
-bootstrap()
+if(offline)start();else bootstrap()

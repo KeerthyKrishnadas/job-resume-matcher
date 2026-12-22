@@ -4,3 +4,9 @@ __pycache__
 examples/
 tests.py
 .git/
+
+.venv/
+offline.py
+offline_test.py
+*.cmd
+*.sqlite3

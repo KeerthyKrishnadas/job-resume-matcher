@@ -48,7 +48,7 @@ def identity(header,project):
         raise ValueError
     return "firebase:"+token["sub"],token["email"]
 
-def analyse(uid,body,sample):
+def analyse(uid,body,sample,offline=False):
     resume,job=spec["library"]["sample"] if sample else (body.get("resume"),body.get("job"))
     for s in [resume,job]:
         if not isinstance(s,str) or len(s)>60000 or len(s.split())<3:
@@ -65,11 +65,17 @@ def analyse(uid,body,sample):
             if old.get("scoring")=="semantic-v1" and pair_key(uid,old["sections"]["Resume"],old["job"]["Description"])==key:
                 return respond(dict(old,reused=True))
     try:
-        result=assemble(generate(resume,job),resume,job)
+        if offline:
+            import local_model
+            result=assemble(local_model.generate(resume,job),resume,job)
+            result["model"]=local_model.MODEL
+        else: result=assemble(generate(resume,job),resume,job)
     except requests.HTTPError as e:
-        return fail("Gemini unavailable. Please retry later. No report was saved.",429 if e.response.status_code==429 else 503)
+        if offline: return fail("Check that Ollama is running with the selected model.",503)
+        return fail("AI unavailable. Please retry later. No report was saved.",429 if e.response.status_code==429 else 503)
     except Exception:
-        return fail("Gemini could not finish this report. Please retry later. No report was saved.",503)
+        if offline: return fail("The local model could not complete this report. Try shorter documents or a larger local model.",503)
+        return fail("AI could not finish this report. Please retry later. No report was saved.",503)
     if sample: return respond(dict(result,date="Sample report"))
     saved=query("INSERT INTO reports(student,role,score,created,result,pair_key) VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT(student,pair_key) DO NOTHING RETURNING id",
         uid,result["role"],result["score"],result["date"],json.dumps(result),key)
@@ -79,8 +85,9 @@ def analyse(uid,body,sample):
 def portal(request):
     route=request.GET.get("route","")
     method=request.method
+    offline=request.META.get("softroniics.offline") is True
     project=os.getenv("FIREBASE_PROJECT_ID")
-    if method!="GET" and (request.headers.get("X-Portal")!="student" or request.headers.get("Origin")!="https://"+request.get_host()):
+    if method!="GET" and (request.headers.get("X-Portal")!="student" or request.headers.get("Origin")!=("http://" if offline else "https://")+request.get_host()):
         return fail("Invalid request.",403)
     if route=="config" and method=="GET":
         if not project: return fail("Firebase unavailable.",503)
@@ -90,7 +97,7 @@ def portal(request):
             query("SELECT student,pair_key FROM reports JOIN students ON students.id=student LIMIT 0")
             return respond(dict(database="ready",backend="Django REST Framework"))
         except Exception: return fail("Database unavailable.",503)
-    try: uid,email=identity(request.headers.get("Authorization",""),project)
+    try: uid,email=("local","") if offline else identity(request.headers.get("Authorization",""),project)
     except Exception: return fail("Please sign in with Google.",401)
     admin=email.casefold() in {e.strip().casefold() for e in os.getenv("ADMIN_EMAILS","").split(",") if e.strip()}
     if route=="admin" and method=="GET":
@@ -105,11 +112,20 @@ def portal(request):
         query("INSERT INTO students(id,name) VALUES(%s,%s) ON CONFLICT(id) DO UPDATE SET name=excluded.name",uid,name.strip())
         return respond(dict(name=name.strip(),email=email,admin=admin))
     if not rows: return fail("Complete your student profile first.",403)
+    if route=="answer" and method=="POST":
+        from answers import answer
+        try: return respond({"answer":answer(request.data,offline)})
+        except ValueError: return fail("Check the question and resume length.")
+        except Exception: return fail("Could not generate an answer. Please try again.",503)
     if route=="role" and method=="POST":
         title=request.data.get("title")
-        if not isinstance(title,str) or not 2<=len(title.strip())<=100 or not re.fullmatch(r"[\w .+#&()/,–-]+",title):
+        if not isinstance(title,str) or not 2<=len(title.strip())<=100 or not title.isprintable() or not any(c.isalpha() for c in title):
             return fail("Enter a job title, for example Junior Data Analyst.")
-        try: return respond(role_profile(" ".join(title.split())))
+        try:
+            if offline:
+                from local_model import role
+                return respond(role(title.strip()))
+            return respond(role_profile(" ".join(title.split())))
         except ValueError: return fail("Try a more specific job title.")
         except Exception: return fail("Could not generate a role description. Try again or paste one.",503)
     if route=="extract" and method=="POST":
@@ -121,7 +137,7 @@ def portal(request):
     if route=="history" and method=="GET":
         return respond(dict(rows=query("SELECT id,role,score,created FROM reports WHERE student=%s ORDER BY id DESC",uid),ai=bool(os.getenv("GEMINI_API_KEY"))))
     if (route,method) in [("sample","GET"),("analyse","POST")]:
-        return analyse(uid,request.data,route=="sample")
+        return analyse(uid,request.data,route=="sample",offline)
     if re.fullmatch(r"report/\d{1,10}",route):
         rid=int(route.split("/")[1])
         if method=="DELETE" and query("DELETE FROM reports WHERE student=%s AND id=%s RETURNING id",uid,rid):
