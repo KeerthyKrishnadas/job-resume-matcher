@@ -32,3 +32,11 @@ Text PDFs and DOCX files up to 4 MB are checked with PyMuPDF or python-docx. Bro
 Students.id is the Firebase UID prefixed with firebase:. Reports.student references it. A unique student and pair_key index resolves concurrent saves. Deleting a report permits a fresh model estimate. Scores are coaching estimates and may vary between independent requests. See schema.sql for all columns.
 
 Review dependency licenses including PyMuPDF before redistribution. The examples use fictional student data.
+
+## Registration, roles and admin
+
+Register creates a new student profile after Google verification. Log in reopens an existing account. A new user who selects Log in can switch to registration. Returning users never create duplicate profiles.
+
+To enable the read-only admin panel, set ADMIN_EMAILS in Vercel to comma-separated verified Google emails and redeploy. Empty by default. Only totals for profiles, saved reports and students with saved reports are returned. No student-level access or role assignment is exposed to the browser.
+
+Under Resume Analysis choose Target role, enter a title, generate the draft, review and edit it, then analyse. The server checks public Greenhouse job boards for relevant postings updated within 90 days. It can request Google Search grounding when no matching board is available. Search dates are not a guarantee of posting age. Without sources a general draft is explicitly labeled. Gemini receives the role and public job text during generation, never the student's resume at that step. Role results are cached temporarily per server process. Reuse the same final job text to reopen a saved score. Example screenshots use a fictional profile and simulated sign-in.

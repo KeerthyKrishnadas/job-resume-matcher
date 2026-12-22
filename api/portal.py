@@ -22,6 +22,7 @@ from django.http import JsonResponse
 from rest_framework.decorators import api_view
 from google.oauth2.id_token import verify_firebase_token
 from google.auth.transport.requests import Request
+from roles import role_profile
 from analysis import parse,generate,assemble,spec
 
 def query(sql,*args):
@@ -91,14 +92,26 @@ def portal(request):
         except Exception: return fail("Database unavailable.",503)
     try: uid,email=identity(request.headers.get("Authorization",""),project)
     except Exception: return fail("Please sign in with Google.",401)
+    admin=email.casefold() in {e.strip().casefold() for e in os.getenv("ADMIN_EMAILS","").split(",") if e.strip()}
+    if route=="admin" and method=="GET":
+        if not admin: return fail("Admin access required.",403)
+        totals=query("SELECT (SELECT COUNT(*) FROM students),COUNT(*),COUNT(DISTINCT student) FROM reports")[0]
+        return respond(dict(students=totals[0],reports=totals[1],authors=totals[2]))
     rows=query("SELECT name FROM students WHERE id=%s",uid)
-    if route=="me" and method=="GET": return respond(dict(name=rows[0][0] if rows else None,email=email))
+    if route=="me" and method=="GET": return respond(dict(name=rows[0][0] if rows else None,email=email,admin=admin))
     if route=="profile" and method=="POST":
         name=request.data.get("name")
         if not isinstance(name,str) or not name.strip() or len(name)>80: return fail("Enter your full name.")
         query("INSERT INTO students(id,name) VALUES(%s,%s) ON CONFLICT(id) DO UPDATE SET name=excluded.name",uid,name.strip())
-        return respond(dict(name=name.strip(),email=email))
+        return respond(dict(name=name.strip(),email=email,admin=admin))
     if not rows: return fail("Complete your student profile first.",403)
+    if route=="role" and method=="POST":
+        title=request.data.get("title")
+        if not isinstance(title,str) or not 2<=len(title.strip())<=100 or not re.fullmatch(r"[\w .+#&()/,–-]+",title):
+            return fail("Enter a job title, for example Junior Data Analyst.")
+        try: return respond(role_profile(" ".join(title.split())))
+        except ValueError: return fail("Try a more specific job title.")
+        except Exception: return fail("Could not generate a role description. Try again or paste one.",503)
     if route=="extract" and method=="POST":
         try:
             text=parse(request.FILES["file"])

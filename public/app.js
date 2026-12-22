@@ -25,7 +25,7 @@ async function api(path,options){
  return result
 }
 function shell(active,step=false){
- $('nav').innerHTML=nav.map((s,i)=>btn(icon(i)+s,'go('+i+')',i===active?'on':'')).join('')
+ $('nav').innerHTML=nav.map((s,i)=>btn(icon(i)+s,'go('+i+')',i===active?'on':'')).join('')+(student?.admin?btn(icon(1)+'Admin panel','adminPanel()',active===4?'on':''):'')
  $('#steps').innerHTML=step?'<div class="steps">① Upload & Input ─── ② Analyse ─── ③ View Report</div>':''
  window.scrollTo(0,0)
 }
@@ -37,7 +37,7 @@ function go(i){
 }
 function home(){
  shell(0)
- main.innerHTML='<div class="hero"><div><h1>AI-Powered Resume Analysis & Job Matching</h1><p>Analyse your resume against a job description and get a compatibility score, skill gaps, improvement suggestions, and interview questions.</p><div class="row wrap">'+btn('Start Analysis','upload()','primary')+btn(icon(4)+' View Sample Report','sample()','outline')+btn('Saved reports','historyView()')+'</div></div><img src="art.svg" alt=""></div><div class="features">'+['ATS-style<br>Compatibility Score','Skill Gap<br>Analysis','Resume<br>Improvement Tips','Interview<br>Questions'].map((s,i)=>'<div class="tile"><i>'+icon([4,1,8,3][i])+'</i><span>'+s+'</span></div>').join('')+'</div>'
+ main.innerHTML='<div class="hero"><div><h1>AI-powered resume analysis <span>&amp; job matching</span></h1><p>Choose a target role or add a job description and get a compatibility score, skill gaps, improvement suggestions, and interview questions.</p><div class="row wrap">'+btn('Start Analysis','upload()','primary')+btn(icon(4)+' View Sample Report','sample()','outline')+btn('Saved reports','historyView()')+'</div></div><img src="art.svg" alt=""></div><div class="features">'+['ATS-style<br>Compatibility Score','Skill Gap<br>Analysis','Resume<br>Improvement Tips','Interview<br>Questions'].map((s,i)=>'<div class="tile"><i>'+icon([4,1,8,3][i])+'</i><span>'+s+'</span></div>').join('')+'</div>'
 }
 async function sample(){
  if(busy)return
@@ -69,16 +69,24 @@ function choose(id,selection){
 let target=0
 function upload(next=0){
  target=next;shell(1,true)
- main.innerHTML='<h2>Analyse Your Resume</h2><p>Upload your resume and provide a job description to '+(next?'generate your '+tabs[next].toLowerCase():'get a detailed analysis')+'.</p><div class="grid"><div class="card"><h3>Upload Resume *</h3>PDF or DOCX (Max 10 MB)'+drop('resume')+'</div><div class="card"><h3>Job Description *</h3><div class="tabs small">'+['Paste Job Description','Upload File'].map((s,i)=>btn(s,'mode='+i+';upload(target)',i===mode?'on':'')).join('')+'</div>'+(mode?drop('description')+'<small>PDF, DOCX or TXT · Max 10 MB</small>':'<textarea aria-label="Job description" placeholder="Start with the job title, then add required skills, preferred skills and responsibilities…" oninput="draft=this.value">'+esc(draft)+'</textarea>')+'</div></div><div class="center"><p id="error" role="alert"></p>'+btn('✦ Analyse Resume','run()','primary')+'<p><small>Reports and extracted text are saved to your student account. Delete them from the bell.</small></p></div>'
+ main.innerHTML='<h2>Analyse Your Resume</h2><p>Upload your resume and choose a target role or provide a job description to '+(next?'generate your '+tabs[next].toLowerCase():'get a detailed analysis')+'.</p><div class="grid"><div class="card"><h3>Upload Resume *</h3>PDF or DOCX (Max 10 MB)'+drop('resume')+'</div><div class="card"><h3>Job target *</h3><div class="tabs small">'+['Paste JD','Upload file','Target role'].map((s,i)=>btn(s,'mode='+i+';upload(target)',i===mode?'on':'')).join('')+'</div>'+(mode===2?roleForm():mode?drop('description')+'<small>PDF, DOCX or TXT · Max 10 MB</small>':'<textarea aria-label="Job description" placeholder="Start with the job title, then add required skills, preferred skills and responsibilities…" oninput="draft=this.value">'+esc(draft)+'</textarea>')+'</div></div><div class="center"><p id="error" role="alert"></p>'+btn('✦ Analyse Resume','run()','primary')+'<p><small>Reports and extracted text are saved to your student account. Delete them from the bell.</small></p></div>'
+ if(mode===2){
+  $('#roleTitle').value=roleTitle
+  const frame=$('#reference iframe')
+  if(frame)frame.srcdoc=reference.suggestions
+ }
 }
 async function run(){
- if(!files.resume||!(mode?files.description:draft.trim()))return $('#error').textContent='Add both a resume and a job description.'
+ if(!files.resume)return $('#error').textContent='Upload a resume first.'
+ if(mode===2&&!roleDraft.trim())return $('#error').textContent='Generate a description for your target role first.'
+ if(mode!==2&&!(mode?files.description:draft.trim()))return $('#error').textContent='Add a job description or select Target role.'
  busy=true
  main.innerHTML='<div class="loading center"><img src="art.svg" alt=""><h2>Analysing Your Resume…</h2><p>Extracting information, matching skills, and generating insights.</p><div class="card row wrap between">'+['Extracting Resume Details','Processing Job Description','Matching & Analysis','Generating Report'].map(s=>'<small>'+s+'</small>').join('')+'</div><br><progress></progress></div>'
  try{
  main.querySelector('p').textContent='Gemini is reviewing your resume and preparing your interview questions…'
- const body=JSON.stringify({resume:await extract(files.resume),job:mode?await extract(files.description):draft})
- const [result]=await Promise.all([api('analyse',{method:'POST',body}),new Promise(resolve=>setTimeout(resolve,1600))])
+ const [resume,job]=await Promise.all([extract(files.resume),mode===2?roleDraft:mode?extract(files.description):draft])
+ const body=JSON.stringify({resume,job})
+ const result=await api('analyse',{method:'POST',body})
  data=result;report(target)
  }catch(e){if(!student)return;upload(target);$('#error').textContent=e.message}
  finally{busy=false}
@@ -118,7 +126,12 @@ function initials(){$('#avatar').textContent=(localStorage.initials||'AK').slice
 
 let student
 function displayDate(t){return t==='Sample report'?t:new Date(t).toLocaleString()}
+const parsed=new WeakMap()
 async function extract(f){
+ if(!parsed.has(f))parsed.set(f,parseOnce(f).catch(e=>{parsed.delete(f);throw e}))
+ return parsed.get(f)
+}
+async function parseOnce(f){
  const original=await readLocal(f)
  if(f.size>4000000||/\.txt$/i.test(f.name))return original
  const body=new FormData()
@@ -164,11 +177,12 @@ async function readLocal(f){
 const auth=document.querySelector('#auth')
 
 
-let firebaseAuth, sdk
-function login(){
+let firebaseAuth, sdk, registering=false
+function login(create=false){
+ registering=create
  student=null;dialog.close();main.innerHTML='';data=null;files={};draft='';historyData=null;
  document.body.className='locked'
- auth.innerHTML='<div class="welcome"><img src="art.svg" alt=""><h1>Student placement portal</h1><p>Compare your resume with a job description, review skill gaps and practise interview questions.</p></div><div class="card entry"><i>'+icon(4)+'</i><h2>Student login</h2><p>Use your Google account to access your resume reports across devices.</p><button class="outline" id="google">Continue with Google</button><p id="warning" role="alert"></p><hr><small>New student? Sign in with Google and confirm your name to create your profile.</small></div>'
+ auth.innerHTML='<div class="welcome"><div class="kicker">SOFTRONIICS · CAREER SERVICES</div><h1>Prepare for your <span>next role.</span></h1><p>Check your resume against a role, find skill gaps and practise personalised interview questions.</p></div><div class="card entry"><div class="tabs access">'+btn('Log in','login(false)',create?'':'on')+btn('Register','login(true)',create?'on':'')+'</div><h2>'+(create?'Create your account':'Welcome back')+'</h2><p>'+(create?'Choose a Google account and confirm your name to create your student profile.':'Sign in with your registered Google account to open your saved reports.')+'</p><button class="primary" id="google">'+(create?'Register with Google':'Continue with Google')+'</button><p id="warning" role="alert"></p><small>Only you can open your saved reports.</small></div>'
  const button=$('#google')
  button.onclick=async()=>{
   button.disabled=true
@@ -184,16 +198,15 @@ function login(){
 async function signout(){await sdk.signOut(firebaseAuth)}
 async function bootstrap(){
  try{
-  const response=await fetch('/api/portal?route=config')
+  const [response,app,authModule]=await Promise.all([fetch('/api/portal?route=config'),import('https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js'),import('https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js')])
   if(!response.ok)throw Error()
-  const app=await import('https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js')
-  sdk=await import('https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js')
+  sdk=authModule
   firebaseAuth=sdk.getAuth(app.initializeApp(await response.json()))
   let current=null
   sdk.onAuthStateChanged(firebaseAuth,user=>{
    if(current&&current!==user?.uid){location.reload();return}
    current=user?.uid
-   if(user){auth.innerHTML='';start()}else login()
+   if(user){auth.innerHTML='<p role="status">Opening your account…</p>';start()}else login()
   })
  }catch{auth.innerHTML='<div class="entry card">Google sign-in is unavailable. Check your connection or contact the portal administrator.<a href="/">Try again</a></div>'}
 }
@@ -210,7 +223,6 @@ function profile(edit=false){
  }
 }
 async function enter(){
- historyData=await api('history')
  auth.innerHTML='';document.body.className=''
  $('#avatar').textContent=student.name.split(/\s+/).map(s=>s[0]).slice(0,2).join('').toUpperCase()
  $('#avatar').onclick=()=>profile(true)
@@ -221,8 +233,43 @@ async function start(){
   student=await api('me')
   window.history.replaceState(null,'','/')
   if(student.name)await enter()
-  else profile()
- }catch(e){if(!auth.innerHTML)auth.innerHTML='<div class="entry">Could not load your account. <a href="/">Try again</a></div>'}
+  else if(registering)profile()
+  else { auth.innerHTML='<div class="welcome"><h1>New to <span>Softroniics?</span></h1></div><div class="card entry"><h2>No student profile yet</h2><p>Register this Google account to get started.</p>'+btn('Register','profile()','primary')+logout+'</div>' }
+ }catch(e){auth.innerHTML='<div class="entry">Could not load your account. <a href="/">Try again</a></div>'}
 }
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
+let roleTitle='',roleDraft='',reference=null,looking=false
+function roleForm(){
+ const sources=reference?.links||[]
+ return '<p class="roleNote">No job description? Enter a role and review Gemini’s draft before scoring.</p><label>Target role<input type="text" maxlength="100" placeholder="Junior Data Analyst" id="roleTitle" list="roles" oninput="changeRole(this.value)"></label><datalist id="roles">'+['Data Analyst','Python Developer','Data Scientist','UI/UX Designer','Digital Marketing Executive','Full Stack Developer'].map(t=>'<option>'+t+'</option>').join('')+'</datalist><button type="button" class="outline" id="generate" onclick="getRole()" '+(looking?'disabled':'')+'>'+(looking?'Finding role requirements…':'Generate description')+'</button><div id="reference">'+(reference?'<p class="roleNote">'+(sources.length?'Gemini · Web sources checked '+esc(reference.date)+'. Posting dates may vary.':'General Gemini draft · Recent postings could not be verified.')+'</p>'+sources.map(({title,url})=>'<a class="source" target="_blank" rel="noopener noreferrer" href="'+esc(url).replaceAll('"','&quot;')+'">'+esc(title)+'</a>').join(' ')+(reference.suggestions?'<iframe title="Google Search suggestions" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer"></iframe>':'')+'<textarea aria-label="Generated job description" oninput="roleDraft=this.value">'+esc(roleDraft)+'</textarea><small>ATS-style estimate for this draft. Edit it to match your goals.</small>':'')+'</div>'
+}
+function changeRole(value){
+ roleTitle=value;roleDraft='';reference=null;$('#reference').innerHTML=''
+}
+async function getRole(){
+ if(looking||busy)return
+ const title=roleTitle.trim()
+ if(title.length<2)return $('#error').textContent='Enter a job title first.'
+ looking=true;upload(target)
+ let reason=''
+ try{
+  const draft=await api('role',{method:'POST',body:JSON.stringify({title})})
+  if(title===roleTitle.trim()){reference=draft;roleDraft=draft.text}
+ }catch(e){reason=e.message}
+ finally{
+  looking=false
+  if($('#generate')&&student){upload(target);$('#error').textContent=reason}
+ }
+}
+async function adminPanel(){
+ if(busy||!student?.admin)return
+ shell(4);main.innerHTML='<p role="status">Loading usage…</p>'
+ const page=main.firstChild
+ try{
+  const d=await api('admin')
+  if(!page.isConnected)return
+  main.innerHTML='<div class="kicker">ADMIN PANEL</div><h2>Portal usage</h2><p>Current totals across all accounts. Student details and report contents are private.</p><div class="stats">'+[[d.students,'Registered students'],[d.authors,'Students with reports'],[d.reports,'Saved reports']].map(([n,label])=>'<div class="card"><h1>'+Number(n)+'</h1>'+label+'</div>').join('')+'</div>'+btn('Refresh','adminPanel()','outline')
+ }catch(e){if(page.isConnected)page.textContent=e.message}
+}
+
 bootstrap()

@@ -63,4 +63,18 @@ class TestPortal(unittest.TestCase):
         auth.return_value=("firebase:a","a@example.com")
         self.assertEqual(self.c.delete("/api/portal?route=report/1").status_code,200)
         self.assertEqual(self.get("history").json()["rows"],[])
+    @patch("api.portal.identity",return_value=("firebase:a","a@example.com"))
+    @patch.dict(os.environ,{"ADMIN_EMAILS":""})
+    def test_permissions(self,auth):
+        self.post("profile",{"name":"Asha","admin":True})
+        self.assertFalse(self.get("me").json()["admin"])
+        self.assertEqual(self.get("admin").status_code,403)
+        with patch.dict(os.environ,{"ADMIN_EMAILS":"a@example.com"}):
+            self.assertTrue(self.get("me").json()["admin"])
+            self.assertEqual(self.get("admin").json(),dict(students=1,reports=0,authors=0))
+            self.assertEqual(self.post("admin",{}).status_code,404)
+        self.assertEqual(self.post("role",{"title":""}).status_code,400)
+        with patch("api.portal.role_profile",return_value={"text":"Python web developer","links":[]}) as gen:
+            self.assertEqual(self.post("role",{"title":"Python developer"}).json()["text"],"Python web developer")
+            gen.assert_called_once_with("Python developer")
 if __name__=="__main__": unittest.main()
