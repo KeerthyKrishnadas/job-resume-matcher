@@ -14,7 +14,18 @@ def answer(body,offline=False):
           "Do not add details such as real-time updates, scale, time saved or teamwork unless explicitly stated. Distinguish proposed improvements with I would. No personal identifiers, headings or markdown.")
     if offline:
         from local_model import ask,obj,string
-        text=ask(task,context,obj({"answer":string}),450)["answer"]
+        gaps=[k for k in body.get("missing",[]) if isinstance(k,str) and k.casefold() in context["question"].casefold()
+              and k.casefold() not in context["resume"].casefold()]
+        if gaps:
+            context["not_demonstrated"]=gaps
+        prompt=("Give a first-person interview answer, 2 short sentences, 30 words maximum. "
+                "Use only resume evidence. Never invent outcomes or metrics. "
+                "For technical questions answer the concept directly. ")
+        if gaps:
+            prompt+=("The candidate has NOT demonstrated "+", ".join(gaps)+". Describe only related experience or how you would learn. Do not claim hands-on use.")
+        else:
+            prompt+="Do not claim experience with tools absent from the resume. Mention the specific project if relevant."
+        text=ask(prompt,context,obj({"answer":string}),200)["answer"]
     else:
         r=requests.post("https://generativelanguage.googleapis.com/v1beta/models/"+spec["model"]+":generateContent",
             headers={"x-goog-api-key":os.environ["GEMINI_API_KEY"]},

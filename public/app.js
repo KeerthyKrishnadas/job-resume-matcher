@@ -91,11 +91,11 @@ async function run(){
  busy=true
  main.innerHTML='<div class="loading center"><img src="art.svg" alt=""><h2>Analysing Your Resume…</h2><p>Extracting information, matching skills, and generating insights.</p><div class="card row wrap between">'+['Extracting Resume Details','Processing Job Description','Matching & Analysis','Generating Report'].map(s=>'<small>'+s+'</small>').join('')+'</div><br><progress></progress></div>'
  try{
- main.querySelector('p').textContent=offline?'Ollama is working on this computer. This may take several minutes.':'Reviewing your resume and preparing your interview questions…'
+ main.querySelector('p').textContent=offline?'Ollama is scoring your resume on this computer. Interview questions are prepared when you open them.':'Reviewing your resume and preparing your interview questions…'
  const [resume,job]=await Promise.all([extract(files.resume),mode===2?roleDraft:mode?extract(files.description):draft])
  const body=JSON.stringify({resume,job})
  const result=await api('analyse',{method:'POST',body})
- data=result;report(target)
+ data=result;busy=false;report(target)
  }catch(e){if(!student)return;upload(target);$('#error').textContent=e.message}
  finally{busy=false}
 }
@@ -118,7 +118,7 @@ async function showAnswer(button,i,n){
  const resume=current.sections?.Resume||Object.values(current.sections||{}).join(' ')
  button.disabled=true;button.textContent='Preparing your answer…'
  try{
-  const {answer}=await api('answer',{method:'POST',body:JSON.stringify({resume,role:current.role,question:item[0]})})
+  const {answer}=await api('answer',{method:'POST',body:JSON.stringify({resume,role:current.role,question:item[0],...(offline?{missing:current.missing,job:current.date==='Sample report'?'':current.job?.Description}: {})})})
   item[2]=answer
   if(current===data)document.querySelectorAll('[data-answer="'+i+'-'+n+'"]').forEach(el=>el.innerHTML=answerMarkup(answer))
  }catch(e){button.disabled=false;button.textContent=e.message+' Retry'}
@@ -127,11 +127,32 @@ function questions(idx=-1,printMode=false){
  let groups=Object.entries(data.questions)
  return '<div class="card">'+groups.map(([k,items],i)=>idx<0||idx===i?'<details open><summary>'+esc(k)+' Questions ('+items.length+')</summary>'+items.map(([q,h,a],n)=>'<div class="question"><b>'+(n+1)+'. '+esc(q)+'</b><div class="hint"><b>What the interviewer expects</b><br>'+esc(h)+'</div><div class="answer" data-answer="'+i+'-'+n+'">'+(a?answerMarkup(a):btn('Show sample answer','showAnswer(this,'+i+','+n+')','outline'))+'</div></div>').join('')+'</details>':'').join('')+'</div>'
 }
+async function loadPractice(printAfter=false){
+ if(busy)return
+ const d=data
+ busy=true
+ const previous=main.innerHTML
+ main.innerHTML='<div class="loading center"><h2>Preparing 20 interview questions…</h2><p>Ollama is using your saved resume and role. Your score is already available.</p><progress></progress></div>'
+ try{
+  d.questions=await api('interview',{method:'POST',body:JSON.stringify({sample:d.date==='Sample report',resume:d.sections.Resume,job:d.job.Description})})
+  d.pendingInterview=false
+  report(3)
+  if(printAfter)window.print()
+ }catch(e){
+  main.innerHTML=previous
+  popup('<p>'+esc(e.message)+'</p>')
+ }finally{busy=false}
+}
+function exportReport(){
+ if(offline&&data.pendingInterview)return loadPractice(true)
+ window.print()
+}
 function report(tab,idx=-1){
+ if(tab===3&&offline&&data.pendingInterview)return loadPractice()
  shell(tab<2?1:tab)
  const d=data
  const score='<div class="row wrap"><div class="ring" style="--n:'+d.score+'%"><div>'+d.score+'/100</div></div><div><h3>Compatibility Score</h3><b class="green">'+(d.score>=80?'Strong match':d.score>=60?'Good match':'Needs improvement')+'</b></div><div class="metrics center">'+['Skills','Projects','Education','Experience'].map(k=>'<small>'+k+' Match<strong>'+(d.metrics[k]===null?'—':d.metrics[k]+'%')+'</strong></small>').join('')+'</div></div><small>Estimated compatibility only. Commercial ATS results may differ. · '+(d.scoring?'AI semantic similarity':d.ai?'Legacy automated score · AI feedback':'Legacy automated score')+'</small>'
- main.innerHTML='<div class="row between wrap d-flex justify-content-between flex-wrap"><div><h2>'+['Resume Analysis – '+esc(d.role),'Skill Gap Analysis & Improvements','Improvement Suggestions','Expected Interview Questions'][tab]+'</h2><p>'+(d.reused?'Same resume and job · Saved report from ':'')+esc(displayDate(d.date))+'</p></div>'+btn(icon(9)+' Export PDF','window.print()','outline')+'</div><div class="screen">'+(!tab?score:'')+'<div class="tabs">'+tabs.map((s,i)=>btn(s,'report('+i+')',tab===i?'on':'')).join('')+'</div><br>'+[overview(),'<div class="grid">'+gap()+tips()+'</div>','<div class="hint">Strengths · '+list(d.matched)+'<br>Keywords to review · '+list(d.keywords)+'</div>'+tips(),'<div class="grid prep"><div class="card">'+['All Questions',...Object.keys(d.questions)].map((s,i)=>btn(esc(s)+' ('+(i?d.questions[s].length:20)+')','report(3,'+(i-1)+')',idx===i-1?'on':'')).join('')+'</div>'+questions(idx)+'</div>'][tab]+'</div><div class="print"><h2>Softroniics · '+esc(d.role)+'</h2>'+score+overview()+gap()+tips()+questions()+'</div>'
+ main.innerHTML='<div class="row between wrap d-flex justify-content-between flex-wrap"><div><h2>'+['Resume Analysis – '+esc(d.role),'Skill Gap Analysis & Improvements','Improvement Suggestions','Expected Interview Questions'][tab]+'</h2><p>'+(d.reused?'Same resume and job · Saved report from ':'')+esc(displayDate(d.date))+(offline?' · '+esc(d.model):'')+'</p></div>'+btn(icon(9)+' Export PDF','exportReport()','outline')+'</div><div class="screen">'+(!tab?score:'')+'<div class="tabs">'+tabs.map((s,i)=>btn(s,'report('+i+')',tab===i?'on':'')).join('')+'</div><br>'+[overview(),'<div class="grid">'+gap()+tips()+'</div>','<div class="hint">Strengths · '+list(d.matched)+'<br>Keywords to review · '+list(d.keywords)+'</div>'+tips(),'<div class="grid prep"><div class="card">'+['All Questions',...Object.keys(d.questions)].map((s,i)=>btn(esc(s)+' ('+(i?d.questions[s].length:20)+')','report(3,'+(i-1)+')',idx===i-1?'on':'')).join('')+'</div>'+questions(idx)+'</div>'][tab]+'</div><div class="print"><h2>Softroniics · '+esc(d.role)+'</h2>'+score+overview()+gap()+tips()+questions()+'</div>'
 }
 function popup(html){$('dialog section').innerHTML=html;dialog.showModal()}
 async function historyView(){
@@ -247,7 +268,7 @@ async function enter(){
  auth.innerHTML='';document.body.className=''
  $('#avatar').textContent=student.name.split(/\s+/).map(s=>s[0]).slice(0,2).join('').toUpperCase()
  $('#avatar').onclick=()=>offline?popup('<h2>Offline workspace</h2><p>Only this computer’s local reports are available. They are separate from your online student account. Anyone using this Windows profile can reopen them.</p>'):profile(true)
- if(offline)$('.brand div').innerHTML='<strong>Offline workspace</strong><br>Local Ollama'
+ if(offline)$('.brand div').innerHTML='<strong>Offline workspace</strong><br>'+esc(student.model)
  home()
 }
 async function start(){

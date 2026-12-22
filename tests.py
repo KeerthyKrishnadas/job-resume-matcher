@@ -96,4 +96,38 @@ class TestPortal(unittest.TestCase):
             self.assertEqual(self.post("role",{"title":title}).status_code,200)
             gen.assert_called_once_with(title)
 
+    def test_offline_interview_cache(self):
+        self.c=Client(HTTP_ORIGIN="http://testserver", HTTP_X_PORTAL="student", **{"softroniics.offline":True})
+        self.post("profile",{"name":"Offline user"})
+        with patch("local_model.generate",side_effect=model),patch("local_model.interview",return_value=sample["questions"]) as prep:
+            report=self.post("analyse",self.doc).json()
+            self.assertTrue(report["pendingInterview"])
+            self.assertFalse(prep.called)
+            self.assertEqual(self.post("interview",self.doc).json(),sample["questions"])
+            self.assertEqual(self.post("interview",self.doc).json(),sample["questions"])
+            prep.assert_called_once()
+            saved=self.get("report/1").json()
+            self.assertFalse(saved["pendingInterview"])
+            self.assertEqual(saved["score"],report["score"])
+            self.assertEqual(saved["questions"],sample["questions"])
+            body=dict(self.doc,role="Data Analyst",question=sample["questions"]["Technical"][0][0])
+            with patch("answers.answer",return_value="I used SQL.") as reply:
+                for i in range(2):
+                    self.assertEqual(self.post("answer",body).json()["answer"],"I used SQL.")
+                reply.assert_called_once()
+            self.assertEqual(self.post("interview",dict(self.doc,job="Different role")).status_code,404)
+
+    def test_offline_evidence(self):
+        import local_model
+        docs=local_model.evidence("Designed SQL sales reports.","Required skills: SQL, Power BI")
+        checks={"SQL":{"quote":"SQL sales reports","status":"matched"},
+                "Power BI":{"quote":"Built Power BI dashboard","status":"matched"}}
+        with patch("local_model.ask",side_effect=[dict(role="Analyst",own=["SQL"],checks=checks),dict(score=68,summary="SQL experience")]) as infer:
+            result=local_model.evaluate(docs)
+            self.assertEqual(result["missing"],["Power BI"])
+            self.assertEqual(infer.call_args.args[1]["missing_required"],["Power BI"])
+            self.assertEqual(result["score"],68)
+        self.assertIn("Power BI",local_model.read_sections(self.doc["job"],"jobFields")[0])
+        self.assertIsNone(local_model.read_sections("Some unstructured text","resumeFields"))
+
 if __name__=="__main__": unittest.main()

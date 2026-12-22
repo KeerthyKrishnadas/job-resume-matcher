@@ -43,7 +43,7 @@ def generate(resume,job):
     parts=r.json()["candidates"][0]["content"]["parts"]
     return json.loads("".join(p["text"] for p in parts if not p.get("thought")))
 
-def assemble(o,resume,job):
+def assemble(o,resume,job,defer_interview=False):
     def score(n):
         if type(n)!=int or not 0<=n<=100: raise ValueError
         return n
@@ -74,6 +74,9 @@ def assemble(o,resume,job):
         result["required"].append(name)
         result[status].append(name)
         if s["preferred"]: result["preferred"].append(name)
+    if defer_interview:
+        result["pendingInterview"]=True
+        return result
     questions=[[text(q["question"]),text(q["guidance"])] for q in o["questions"]]
     if len(questions)!=20: raise ValueError
     for key,count in spec["counts"].items():

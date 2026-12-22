@@ -67,7 +67,7 @@ def analyse(uid,body,sample,offline=False):
     try:
         if offline:
             import local_model
-            result=assemble(local_model.generate(resume,job),resume,job)
+            result=assemble(local_model.generate(resume,job),resume,job,defer_interview=True)
             result["model"]=local_model.MODEL
         else: result=assemble(generate(resume,job),resume,job)
     except requests.HTTPError as e:
@@ -105,6 +105,9 @@ def portal(request):
         totals=query("SELECT (SELECT COUNT(*) FROM students),COUNT(*),COUNT(DISTINCT student) FROM reports")[0]
         return respond(dict(students=totals[0],reports=totals[1],authors=totals[2]))
     rows=query("SELECT name FROM students WHERE id=%s",uid)
+    if offline and route=="me" and method=="GET":
+        import local_model
+        return respond(dict(name=rows[0][0],email="",admin=False,model=local_model.MODEL))
     if route=="me" and method=="GET": return respond(dict(name=rows[0][0] if rows else None,email=email,admin=admin))
     if route=="profile" and method=="POST":
         name=request.data.get("name")
@@ -112,9 +115,45 @@ def portal(request):
         query("INSERT INTO students(id,name) VALUES(%s,%s) ON CONFLICT(id) DO UPDATE SET name=excluded.name",uid,name.strip())
         return respond(dict(name=name.strip(),email=email,admin=admin))
     if not rows: return fail("Complete your student profile first.",403)
+    if offline and route=="interview" and method=="POST":
+        from local_model import interview
+        if request.data.get("sample") is True:
+            resume,job=spec["library"]["sample"]
+            old=None
+        else:
+            resume,job=request.data.get("resume"),request.data.get("job")
+            if not isinstance(resume,str) or not isinstance(job,str): return fail("Missing report.")
+            key=pair_key(uid,resume,job)
+            records=query("SELECT result FROM reports WHERE student=%s AND pair_key=%s",uid,key)
+            if not records: return fail("Report no longer available.",404)
+            old=records[0][0]
+            record=json.loads(old)
+            if record.get("questions"): return respond(record["questions"])
+            resume,job=record["sections"]["Resume"],record["job"]["Description"]
+        try: groups=interview(resume,job)
+        except Exception: return fail("Could not prepare questions. Check Ollama and retry.",503)
+        if old:
+            record.update(questions=groups,pendingInterview=False)
+            query("UPDATE reports SET result=%s WHERE student=%s AND pair_key=%s AND result=%s",
+                json.dumps(record),uid,key,old)
+        return respond(groups)
     if route=="answer" and method=="POST":
         from answers import answer
-        try: return respond({"answer":answer(request.data,offline)})
+        try:
+            if offline and request.data.get("job"):
+                key=pair_key(uid,request.data["resume"],request.data["job"])
+                records=query("SELECT result FROM reports WHERE student=%s AND pair_key=%s",uid,key)
+                if records:
+                    record=json.loads(records[0][0])
+                    entry=next((item for group in record["questions"].values() for item in group if item[0]==request.data["question"]),None)
+                    if entry:
+                        if len(entry)>2:return respond({"answer":entry[2]})
+                        reply=answer(dict(request.data,missing=record["missing"]),True)
+                        entry.append(reply)
+                        query("UPDATE reports SET result=%s WHERE student=%s AND pair_key=%s AND result=%s",
+                              json.dumps(record),uid,key,records[0][0])
+                        return respond({"answer":reply})
+            return respond({"answer":answer(request.data,offline)})
         except ValueError: return fail("Check the question and resume length.")
         except Exception: return fail("Could not generate an answer. Please try again.",503)
     if route=="role" and method=="POST":

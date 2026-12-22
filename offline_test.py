@@ -24,7 +24,11 @@ with tempfile.TemporaryDirectory() as tmp:
     post("answer",dict(role="Data analyst",resume=body["resume"],question="Tell me about your dashboard project."))
     report=post("analyse",body)
     print(report["reasons"]["Skills"],report["tips"]["Technical skills"],flush=True)
-    assert sum(map(len,report["questions"].values()))==20
+    assert report["pendingInterview"]
+    questions=post("interview",body)
+    assert sum(map(len,questions.values()))==20
+    assert post("interview",body)==questions
+    report.update(questions=questions,pendingInterview=False)
     assert post("analyse",body)["reused"]
     assert client.get(api+"history").json()["rows"][0][2]==report["score"]
     assert client.get(api+"report/1").json()==report
