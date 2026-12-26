@@ -1,0 +1,27 @@
+.registry{min-width:0;max-width:1240px;margin:auto;width:100%;padding-bottom:48px}
+.registry .card,.regTable{background:white;border:1px solid #e3e4e5;border-radius:16px;padding:22px;margin:16px 0;min-width:0}
+.regHead,.regStats{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.regHead small{color:#995000;font-weight:700;letter-spacing:1.8px}
+.registry h2,.registry h3{margin:6px 0;overflow-wrap:anywhere}
+.regStats .card{flex:1 1 150px;border-top:4px solid #e98a0b;color:#555}
+.regStats strong{display:block;font-size:34px;color:#262426;margin-top:8px}
+.regGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr));gap:18px;margin:18px 0}
+.registry label,.registry dt{font-weight:600;font-size:14px;color:#59545a}
+.registry input,.registry select{display:block;padding:12px;width:100%;min-width:0;border:1px solid #cfcac4;border-radius:9px;background:white;color:#252326;font:inherit;margin-top:7px}
+.registry dd{margin:5px 0 10px;overflow-wrap:anywhere}
+.registry #filters{align-items:end}
+.registry button{margin:4px}
+.regTable{overflow:auto;padding:0}
+.regTable table{border-collapse:collapse;width:100%;font-size:14px;text-align:left}
+.regTable td,.regTable th{padding:16px;border-bottom:1px solid #eee;line-height:1.8;overflow-wrap:anywhere;min-width:145px}
+.regTable th{background:#fff3e4}
+.regTable tr[data-do]{cursor:pointer}
+.regTable tr:hover{background:#fffbf5}
+.registry .regLink,.registry .regDelete{background:none;color:#924c00;font-weight:700;padding:0;border:none;text-align:left;overflow-wrap:anywhere}
+.registry .regDelete,#regError{color:#a22722}
+.regBadge{font-size:12px;background:#eef2fa;border-radius:20px;padding:4px 8px;white-space:nowrap}
+.regEmpty{padding:40px 16px;text-align:center;background:white}
+.registry hr{margin:24px 0;border:0;border-top:1px solid #ddd}
+.registry .regLink{display:inline;min-height:0;height:auto;margin:0}
+.registry #filters{grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr))}
+@media(max-width:600px){.registry .card{padding:14px}.regStats{gap:0}.regStats .card{margin:5px}.regHead h2{font-size:25px}}

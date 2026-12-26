@@ -31,7 +31,7 @@ class Account:
     vault: object
     expires: float = 0
 
-def create_account(name, login_id, password, *, administrator=False):
+def create_account(name, login_id, password, *, administrator=False, manager=False):
     if not all(isinstance(v,str) for v in (name,login_id,password)):
         raise ValueError("Complete all fields.")
     name,login_id=name.strip(),login_id.strip().casefold()
@@ -41,13 +41,13 @@ def create_account(name, login_id, password, *, administrator=False):
         raise ValueError("Use 2–48 letters, digits, dots, underscores, slashes or hyphens. Start with a letter or digit.")
     if not 12<=len(password)<=256 or not password.strip() or password.casefold()==login_id:
         raise ValueError("Use a unique password of 12 to 256 characters.")
-    uid=secrets.token_hex(16)
+    uid=("manager:" if manager else "")+secrets.token_hex(16)
     hashed=make_password(password)
     try:
         with transaction.atomic(),connection.cursor() as c:
             c.execute("INSERT INTO accounts VALUES (%s,%s,%s,%s,%s)",
                       (uid,login_id,hashed,secrets.token_bytes(16),"admin" if administrator else "student"))
-            if not administrator:
+            if not administrator and not manager:
                 c.execute("INSERT INTO students(id,name) VALUES(%s,%s)",(uid,name))
     except IntegrityError:
         raise ValueError("Account already exists. Sign in or choose another ID.")

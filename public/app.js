@@ -25,8 +25,8 @@ const btn=(label,action,cls='')=>'<button type="button" class="'+cls+'" onclick=
 const nav=['Home','Resume Analysis','Improvement Suggestions','Interview Preparation']
 const tabs=['Overview','Skill Gap','Suggestions','Interview Questions']
 let data,historyData,mode=0,files={},draft='',busy=false,selected=-1
-async function api(path,options){
- const response=await fetch('/api/portal?route='+encodeURIComponent(path),{...options,headers:{'X-Portal':'student',...(offline?{'X-Local-Session':localSession}:{}),'Authorization':'Bearer '+await accessToken(),'Content-Type':'application/json'}})
+async function api(path,options,params={}){
+ const response=await fetch('/api/portal?route='+encodeURIComponent(path)+'&'+new URLSearchParams(params),{...options,headers:{'X-Portal':'student',...(offline?{'X-Local-Session':localSession}:{}),'Authorization':'Bearer '+await accessToken(),'Content-Type':'application/json'}})
  const result=await response.json()
  if(offline&&path!=='logout'){
   if(response.status===401&&localSession){location.reload();throw Error('Session expired.')}
@@ -374,6 +374,13 @@ async function enter(){
  auth.innerHTML='';document.body.className=''
  $('#avatar').textContent=student.name.split(/\s+/).map(s=>s[0]).slice(0,2).join('').toUpperCase()
  $('#avatar').onclick=()=>offline||student.admin?popup('<h2>'+esc(student.name)+'</h2><p>'+esc(student.loginId||student.email||'Statistics only')+'</p>'+logout):profile(true)
+ if(student.manager){
+  $('#historyBtn').remove()
+  $('#avatar').onclick=()=>popup('<h2>Placement manager</h2>'+logout)
+  $('header').insertAdjacentHTML('beforeend',btn('Sign out','signout()','localExit'))
+  $('.brand div').innerHTML='<strong>Student Management</strong><br>Placement team'
+  return registryUI()
+ }
  if(offline||student.admin){
   $('header').insertAdjacentHTML('beforeend',btn('Sign out','signout()','localExit'))
   if(student.admin){
@@ -456,10 +463,10 @@ function offlineLogin(view='login',loginId='',notice=''){
  <div class="card entry"><div class="tabs access">
  ${[['login','Log in'],['register','Register'],['adminlogin','Admin']].map(([v,title])=>btn(title,"offlineLogin('"+v+"')",v===view?'on':'')).join('')}</div>
  <form id="credentials">
- <h2>${create?'Register offline':admin?'Admin login':'Student login'}</h2>
- <small>${admin?'Use the account created with Setup Offline Admin.':'Use your institution’s student ID and a unique password.'}</small>
+ <h2>${create?'Register offline':admin?'Admin login':'Student or manager login'}</h2>
+ <small>${admin?'Use the account created with Setup Offline Admin.':'Use your institution’s ID. Only students can self-register.'}</small>
  ${create?'<label>Full name<input name="studentName" maxlength="80" required autocomplete="name"></label>':''}
- <label>${admin?'Admin ID':'Student ID'}<input name="loginId" type="text" autocapitalize="none" spellcheck="false" required autocomplete="username" maxlength="254"></label>
+ <label>${admin?'Admin ID':create?'Student ID':'Student or manager ID'}<input name="loginId" type="text" autocapitalize="none" spellcheck="false" required autocomplete="username" maxlength="254"></label>
  <label>Password<input name="password" type="password" autocomplete="${create?'new':'current'}-password" minlength="12" maxlength="256" required></label>
  ${create?'<label>Confirm password<input name="confirm" type="password" autocomplete="new-password" required></label><small>Use at least 12 characters. Lost passwords cannot be used to recover encrypted reports.</small>':''}
  <p id="warning" role="alert"></p><button type="submit" class="primary">${create?'Create student account':admin?'View statistics':'Log in'}</button>

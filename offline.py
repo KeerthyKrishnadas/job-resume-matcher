@@ -29,6 +29,8 @@ def database():
     import offline_accounts
     with closing(sqlite3.connect(db)) as c:
         c.executescript(offline_accounts.SCHEMA)
+    from django.core.management import call_command
+    call_command("migrate","registry",interactive=False,verbosity=0)
     return portal
 
 
@@ -111,7 +113,18 @@ def launch(open_browser=True,lan=None):
     finally: server.server_close()
 
 if __name__=="__main__":
-    if "--setup-admin" in sys.argv:
+    if "--setup-manager" in sys.argv:
+        import getpass
+        database()
+        from offline_accounts import create_account
+        identifier=input("New placement manager ID: ")
+        password=getpass.getpass("Password (12+ characters): ")
+        if password!=getpass.getpass("Confirm password: "):
+            sys.exit("Passwords do not match.")
+        try: create_account("Manager",identifier,password,manager=True)
+        except ValueError as exc: sys.exit(str(exc))
+        print("Manager created. Use Log in with your manager ID.")
+    elif "--setup-admin" in sys.argv:
         try: setup_admin()
         except ValueError as exc: print(exc)
     elif "--lan" in sys.argv:

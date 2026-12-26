@@ -8,8 +8,8 @@ url=os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL")
 if not settings.configured:
     settings.configure(
         SECRET_KEY=os.getenv("DJANGO_SECRET_KEY") or secrets.token_urlsafe(48),
-        ROOT_URLCONF=__name__,ALLOWED_HOSTS=["*"],DEBUG=False,
-        INSTALLED_APPS=["rest_framework"],
+        DEFAULT_AUTO_FIELD="django.db.models.AutoField",ROOT_URLCONF=__name__,ALLOWED_HOSTS=["*"],DEBUG=False,
+        INSTALLED_APPS=["rest_framework","registry"],
         DATABASES={"default":dj_database_url.parse(url or "sqlite:///:memory:")},
         REST_FRAMEWORK={"DEFAULT_AUTHENTICATION_CLASSES":[],"UNAUTHENTICATED_USER":None,
          "DEFAULT_RENDERER_CLASSES":["rest_framework.renderers.JSONRenderer"]},
@@ -90,7 +90,7 @@ def analyse(uid,body,sample,offline=False,vault=None):
         0 if offline else result["score"],result["date"],encode(vault,result) if offline else json.dumps(result),key)
     return respond(result) if saved else find() or fail("Report removed. Retry.",409)
 
-@api_view(["GET","POST","DELETE"])
+@api_view(["GET","POST","PUT","DELETE"])
 def portal(request):
     route=request.GET.get("route","")
     method=request.method
@@ -131,6 +131,19 @@ def portal(request):
         try: uid,email=identity(request.headers.get("Authorization",""),project)
         except Exception: return fail("Sign in with a verified email or Google account.",401)
         admin=email.casefold() in {e.strip().casefold() for e in os.getenv("ADMIN_EMAILS","").split(",") if e.strip()}
+    manager = uid.startswith("manager:") if offline else uid.removeprefix("firebase:") in {
+        value.strip() for value in os.getenv("MANAGER_UIDS","").split(",") if value.strip()
+    }
+    if manager and not admin:
+        if route=="me" and method=="GET":
+            return respond(dict(name="Placement manager",manager=True,admin=False))
+        if route=="registry" or route.startswith("registry/"):
+            from registry.views import manage
+            return manage(request,route,respond,fail)
+        return fail("Student management only.",403)
+    if route=="registry" or route.startswith("registry/"):
+        return fail("Manager access required.",403)
+    if method=="PUT": return fail("Unsupported method.",405)
     if admin:
         if route=="me" and method=="GET": return respond(dict(name="Administrator",admin=True))
         if route!="admin" or method!="GET": return fail("Statistics only.",403)

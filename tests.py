@@ -31,6 +31,47 @@ class TestPortal(unittest.TestCase):
         return self.c.post("/api/portal?route="+route,data,content_type="application/json")
     def get(self,route):
         return self.c.get("/api/portal?route="+route)
+    @patch.dict(os.environ,{"MANAGER_UIDS":"staff","ADMIN_EMAILS":"admin@example.org"})
+    @patch("api.portal.identity")
+    def test_registry(self,auth):
+        from django.core.management import call_command
+        from registry.models import Assessment
+        call_command("migrate","registry",verbosity=0)
+        auth.return_value=("firebase:other","other@example.org")
+        self.assertEqual(self.get("registry").status_code,403)
+        auth.return_value=("firebase:staff","admin@example.org")
+        self.assertEqual(self.get("registry").status_code,403)
+        auth.return_value=("firebase:staff","manager@example.org")
+        self.assertEqual(self.get("history").status_code,403)
+        self.assertTrue(self.get("me").json()["manager"])
+        c=dict(domain="Python",batch="B1",start="2026-01-01",expected="2026-04-01",
+               status="Active",trainer="Arya",coordinator="Amal",category="A",eligibility="Eligible")
+        body=dict(name="Asha",student_id="s-123",email="asha@example.org",phone="+91 9876543210",
+                  branch="Kochi",courses=[c,dict(c,domain="Analytics",batch="B2",category="B",eligibility="Pending")])
+        for change in [dict(email="bad"),dict(courses=[]),dict(courses=[c,c]),dict(courses=[dict(c,expected="2025-01-01")])]:
+            self.assertEqual(self.post("registry",{**body,**change}).status_code,400)
+        res=self.post("registry",body)
+        self.assertEqual(res.status_code,201,res.content)
+        self.assertEqual(self.post("registry",dict(body,student_id="S-123")).status_code,409)
+        row=res.json()
+        route="registry/"+str(row["id"])
+        path="/api/portal?route="+route
+        self.assertEqual(self.get("registry&q=asha&branch=Kochi&domain=Python&batch=B1&status=Active").json()["count"],1)
+        self.assertEqual(self.get("registry"+"&domain=Python&batch=B2").json()["count"],0)
+        self.assertEqual(self.get("registry&q=S-123").json()["count"],1)
+        a=Assessment.objects.create(course_id=row["courses"][0]["id"],kind="Oral test",date="2026-03-01",score=75)
+        row["name"]="Asha K"
+        updated=self.c.put(path,row,content_type="application/json")
+        self.assertEqual(updated.status_code,200,updated.content)
+        self.assertEqual(self.c.put(path,row,content_type="application/json").status_code,409)
+        result=self.get(route).json()
+        self.assertEqual(result["name"],"Asha K")
+        self.assertEqual([len(c["assessments"]) for c in result["courses"]],[1,0])
+        self.assertEqual(self.c.delete(path,result,content_type="application/json").status_code,409)
+        a.delete()
+        self.assertEqual(self.c.delete(path,result,content_type="application/json").status_code,200)
+        self.assertEqual(self.get(route).status_code,404)
+
     def test_auth(self):
         self.assertEqual(Client(HTTP_SOFTRONIICS_OFFLINE="true").get("/api/portal?route=me").status_code,401)
         self.assertEqual(self.get("health").status_code,200)
