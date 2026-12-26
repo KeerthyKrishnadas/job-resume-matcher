@@ -38,16 +38,16 @@ def setup_admin():
     if portal.query("SELECT 1 FROM accounts WHERE kind='admin'"):
         print("The offline administrator is already configured.")
         return
-    print("Create the single statistics-only administrator. Use an email separate from any student profile.")
-    email=input("Admin email: ")
+    print("Create the single statistics-only administrator. Use an ID separate from any student profile.")
+    login_id=input("Admin ID: ")
     password=getpass.getpass("Choose a password (12+ characters, typing is hidden): ")
     if password!=getpass.getpass("Confirm password: "):
         raise ValueError("Passwords do not match.")
     from offline_accounts import create_account
-    create_account("Admin",email,password,administrator=True)
+    create_account("Admin",login_id,password,administrator=True)
     print("Administrator created. Open Softroniics Offline and select Admin.")
 
-def launch(open_browser=True):
+def launch(open_browser=True,lan=None):
     import local_model
     try: local_model.check()
     except Exception:
@@ -70,9 +70,14 @@ def launch(open_browser=True):
                 ("Referrer-Policy","no-referrer"),("Content-Security-Policy","default-src 'self'; connect-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; worker-src 'self' blob:; frame-ancestors 'none'")])
             return [data]
         if env.get("HTTP_HOST")!=host: return reply("403 Forbidden")
+        if lan:
+            from ipaddress import IPv4Address
+            if IPv4Address(env["REMOTE_ADDR"]) not in lan.network:
+                return reply("403 Forbidden")
+            env["softroniics.lan"]=True
         path=env["PATH_INFO"]
         if path=="/api/portal":
-            if not secrets.compare_digest(env.get("HTTP_AUTHORIZATION","").encode(),("Bearer "+token).encode()):
+            if not lan and not secrets.compare_digest(env.get("HTTP_AUTHORIZATION","").encode(),("Bearer "+token).encode()):
                 return reply("401 Unauthorized",b'{"detail":"Reopen the offline launcher."}',"application/json")
             env["softroniics.offline"]=True
             return portal.app(env,start)
@@ -83,6 +88,18 @@ def launch(open_browser=True):
             data=data.replace(b'<link rel="preconnect" href="https://www.gstatic.com">',b'<meta name="offline" content="true">')
         mime="application/javascript" if name.endswith((".js",".mjs")) else mimetypes.guess_type(name)[0]
         return reply("200 OK",data,mime or "application/octet-stream")
+    if lan:
+        from lan import listener
+        host=str(lan.ip)+":8443"
+        server=listener(lan,serve)
+        url="https://"+host+"/"
+        if not open_browser:return server,url
+        print("Students on the trusted Wi-Fi can open",url)
+        print("Keep this window open. Press Ctrl+C to stop sharing.")
+        try: server.start()
+        except KeyboardInterrupt: pass
+        finally: server.stop()
+        return
     server=make_server("127.0.0.1",0,serve,server_class=Server,handler_class=Quiet)
     host="127.0.0.1:"+str(server.server_port)
     url="http://"+host+"/#"+token
@@ -97,4 +114,7 @@ if __name__=="__main__":
     if "--setup-admin" in sys.argv:
         try: setup_admin()
         except ValueError as exc: print(exc)
+    elif "--lan" in sys.argv:
+        from lan import interface
+        launch(lan=interface(sys.argv[2]))
     else: launch()

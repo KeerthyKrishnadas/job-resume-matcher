@@ -373,7 +373,7 @@ function profile(edit=false){
 async function enter(){
  auth.innerHTML='';document.body.className=''
  $('#avatar').textContent=student.name.split(/\s+/).map(s=>s[0]).slice(0,2).join('').toUpperCase()
- $('#avatar').onclick=()=>offline||student.admin?popup('<h2>'+esc(student.name)+'</h2><p>'+esc(student.email||'Statistics only')+'</p>'+logout):profile(true)
+ $('#avatar').onclick=()=>offline||student.admin?popup('<h2>'+esc(student.name)+'</h2><p>'+esc(student.loginId||student.email||'Statistics only')+'</p>'+logout):profile(true)
  if(offline||student.admin){
   $('header').insertAdjacentHTML('beforeend',btn('Sign out','signout()','localExit'))
   if(student.admin){
@@ -447,37 +447,37 @@ function armLock(){
  clearTimeout(idleTimer)
  if(localSession)idleTimer=setTimeout(signout,30*60*1000)
 }
-function offlineLogin(view='login',email='',notice=''){
+function offlineLogin(view='login',loginId='',notice=''){
  const create=view==='register',admin=view==='adminlogin'
  document.body.className='locked'
  auth.innerHTML=`<div class="welcome"><div class="kicker">SOFTRONIICS · OFFLINE</div>
  <h1>${admin?'Portal <span>statistics.</span>':'Prepare for <span>your next role.</span>'}</h1>
- <p>${admin?'Review student and report totals without viewing individual reports.':'Your offline reports stay on this computer. Sign out before another student uses it.'}</p></div>
+ <p>${admin?'Review student and report totals without viewing individual reports.':'Your offline reports stay on the host computer. Sign out before another student uses it.'}</p></div>
  <div class="card entry"><div class="tabs access">
  ${[['login','Log in'],['register','Register'],['adminlogin','Admin']].map(([v,title])=>btn(title,"offlineLogin('"+v+"')",v===view?'on':'')).join('')}</div>
  <form id="credentials">
  <h2>${create?'Register offline':admin?'Admin login':'Student login'}</h2>
- <small>${admin?'Use the account created with Setup Offline Admin.':'Offline accounts are separate from Google. Use a unique password.'}</small>
+ <small>${admin?'Use the account created with Setup Offline Admin.':'Use your institution’s student ID and a unique password.'}</small>
  ${create?'<label>Full name<input name="studentName" maxlength="80" required autocomplete="name"></label>':''}
- <label>Email<input name="email" type="email" required autocomplete="username" maxlength="254"></label>
+ <label>${admin?'Admin ID':'Student ID'}<input name="loginId" type="text" autocapitalize="none" spellcheck="false" required autocomplete="username" maxlength="254"></label>
  <label>Password<input name="password" type="password" autocomplete="${create?'new':'current'}-password" minlength="12" maxlength="256" required></label>
  ${create?'<label>Confirm password<input name="confirm" type="password" autocomplete="new-password" required></label><small>Use at least 12 characters. Lost passwords cannot be used to recover encrypted reports.</small>':''}
  <p id="warning" role="alert"></p><button type="submit" class="primary">${create?'Create student account':admin?'View statistics':'Log in'}</button>
  </form></div>`
  const form=$('#credentials'),fields=form.elements,warning=$('#warning')
- fields.email.value=email
+ fields.loginId.value=loginId
  warning.textContent=notice
  form.onsubmit=async e=>{
   e.preventDefault()
-  const password=fields.password.value,email=fields.email.value.trim()
+  const password=fields.password.value,loginId=fields.loginId.value.trim()
   if(create&&password!==fields.confirm.value){warning.textContent='Passwords do not match.';return}
   const button=form.querySelector('button')
   button.disabled=true
   warning.textContent='Please wait…'
   try{
-   const result=await api(view,{method:'POST',body:JSON.stringify({email,password,name:fields.studentName?.value})})
+   const result=await api(view,{method:'POST',body:JSON.stringify({loginId,password,name:fields.studentName?.value})})
    if(!form.isConnected)return
-   if(create){offlineLogin('login',email,'Account created. Log in to start.');return}
+   if(create){offlineLogin('login',loginId,'Account created. Log in to start.');return}
    localSession=result.session
    await start()
   }catch(e){warning.textContent=e.message}

@@ -53,6 +53,10 @@ def analyse(uid,body,sample,offline=False,vault=None):
     if offline:
         from offline_accounts import encode,decode
         if vault is None: return fail("Sign in again.",401)
+        if sample:
+            fixture = Path(__file__).resolve().parents[1] / "examples" / "report.json"
+            preview = json.loads(fixture.read_text(encoding="utf8"))
+            return respond(dict(preview,date="Sample report",model="Offline example"))
     resume,job=spec["library"]["sample"] if sample else (body.get("resume"),body.get("job"))
     for s in [resume,job]:
         if not isinstance(s,str) or len(s)>60000 or len(s.split())<3:
@@ -92,7 +96,7 @@ def portal(request):
     method=request.method
     offline=request.META.get("softroniics.offline") is True
     project=os.getenv("FIREBASE_PROJECT_ID")
-    if method!="GET" and (request.headers.get("X-Portal")!="student" or request.headers.get("Origin")!=("http://" if offline else "https://")+request.get_host()):
+    if method!="GET" and (request.headers.get("X-Portal")!="student" or request.headers.get("Origin")!=("http://" if offline and not request.META.get("softroniics.lan") else "https://")+request.get_host()):
         return fail("Invalid request.",403)
     if route=="config" and method=="GET":
         if not project: return fail("Firebase unavailable.",503)
@@ -111,9 +115,9 @@ def portal(request):
             if not isinstance(body,dict): return fail("Invalid request.")
             try:
                 if route=="register":
-                    create_account(body.get("name"),body.get("email"),body.get("password"))
+                    create_account(body.get("name"),body.get("loginId"),body.get("password"))
                     return respond({"registered":True},201)
-                return respond({"session":login(body.get("email"),body.get("password"),
+                return respond({"session":login(body.get("loginId"),body.get("password"),
                                               "admin" if route=="adminlogin" else "student")})
             except ValueError as exc: return fail(str(exc))
         if method=="POST" and route=="logout":
@@ -121,7 +125,7 @@ def portal(request):
             return respond({})
         account=session(token)
         if not account: return fail("Please sign in again.",401)
-        uid,email,vault=account.uid,account.email,account.vault
+        uid,email,vault=account.uid,account.login_id,account.vault
         admin=account.kind=="admin"
     else:
         try: uid,email=identity(request.headers.get("Authorization",""),project)
@@ -137,7 +141,7 @@ def portal(request):
     rows=query("SELECT name FROM students WHERE id=%s",uid)
     if offline and route=="me" and method=="GET":
         import local_model
-        return respond(dict(name=rows[0][0],email=email,admin=False,model=local_model.MODEL))
+        return respond(dict(name=rows[0][0],loginId=email,admin=False,model=local_model.MODEL))
     if route=="me" and method=="GET": return respond(dict(name=rows[0][0] if rows else None,email=email,admin=admin))
     if route=="profile" and method=="POST":
         name=request.data.get("name")

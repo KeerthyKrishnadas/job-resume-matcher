@@ -10,3 +10,10 @@ offline.py
 offline_test.py
 *.cmd
 *.sqlite3
+
+*.key
+*.pem
+*.cer
+lan.py
+lan_test.py
+requirements-offline.txt

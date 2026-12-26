@@ -23,7 +23,14 @@ def obj(fields):
 def array(item,n=10,minimum=0):
     return {"type":"array","items":item,"maxItems":n,"minItems":minimum}
 
+import threading
+_model_lock = threading.Lock()
+
 def ask(task,context,schema,limit=1500):
+    with _model_lock:
+        return _ask(task,context,schema,limit)
+
+def _ask(task,context,schema,limit):
     check()
     prompt=json.dumps(context,ensure_ascii=False)
     if len(prompt)>17500: raise ValueError("Use shorter documents with this local model.")

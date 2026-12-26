@@ -138,8 +138,8 @@ class TestPortal(unittest.TestCase):
     def local_client(self):
         return Client(HTTP_ORIGIN="http://testserver",HTTP_X_PORTAL="student",**{"softroniics.offline":True})
 
-    def student_login(self,email,register=False):
-        credentials=dict(name="Example",email=email,password="Fictional!12345",admin=True)
+    def student_login(self,loginId,register=False):
+        credentials=dict(name="Example",loginId=loginId,password="Fictional!12345",admin=True)
         if register:
             self.assertEqual(self.post("register",credentials).status_code,201)
         response=self.post("login",credentials)
@@ -151,9 +151,10 @@ class TestPortal(unittest.TestCase):
         import offline_accounts
         self.c=self.local_client()
         self.assertEqual(self.get("history").status_code,401)
-        self.assertEqual(self.post("register",dict(name="Demo",email="demo@example.com",password="tiny")).status_code,400)
-        self.student_login("a@example.com",True)
-        self.assertEqual(self.post("register",dict(name="A",email="A@example.com",password="AnotherLongPassword")).status_code,400)
+        self.assertEqual(self.post("register",dict(name="Demo",loginId="test@example.com",password="LongEnoughPassword")).status_code,400)
+        self.assertEqual(self.post("register",dict(name="Demo",loginId="demo-001",password="tiny")).status_code,400)
+        self.student_login("a-001",True)
+        self.assertEqual(self.post("register",dict(name="A",loginId="A-001",password="AnotherLongPassword")).status_code,400)
         self.assertEqual(self.get("admin").status_code,403)
         with patch("local_model.generate",side_effect=model):
             first=self.post("analyse",self.doc).json()
@@ -164,8 +165,8 @@ class TestPortal(unittest.TestCase):
         self.assertEqual(self.get("report/1").json(),first)
         self.post("logout",{})
         self.assertEqual(self.get("report/1").status_code,401)
-        self.assertEqual(self.post("login",dict(email="a@example.com",password="Wrong password")).status_code,400)
-        self.student_login("b@example.com",True)
+        self.assertEqual(self.post("login",dict(loginId="a-001",password="Wrong password")).status_code,400)
+        self.student_login("b-001",True)
         self.assertEqual(self.get("history").json()["rows"],[])
         self.assertEqual(self.get("report/1").status_code,404)
         self.assertEqual(self.c.delete("/api/portal?route=report/1").status_code,404)
@@ -174,15 +175,15 @@ class TestPortal(unittest.TestCase):
             second=self.post("analyse",self.doc).json()
         self.assertNotIn("reused",second)
         self.post("logout",{})
-        for email,index,expected in [("A@example.com",1,first),("b@example.com",2,second)]:
-            self.student_login(email)
+        for loginId,index,expected in [("A-001",1,first),("b-001",2,second)]:
+            self.student_login(loginId)
             self.assertEqual([row[0] for row in self.get("history").json()["rows"]],[index])
             self.assertEqual(self.get("report/"+str(index)).json(),expected)
             self.assertEqual(self.get("report/"+str(3-index)).status_code,404)
             self.assertTrue(self.post("analyse",self.doc).json()["reused"])
             self.post("logout",{})
-        offline_accounts.create_account("Owner","admin@example.com","SamplePassword123",administrator=True)
-        creds=dict(email="admin@example.com",password="SamplePassword123")
+        offline_accounts.create_account("Owner","admin-001","SamplePassword123",administrator=True)
+        creds=dict(loginId="admin-001",password="SamplePassword123")
         self.assertEqual(self.post("login",creds).status_code,400)
         self.c.defaults["HTTP_X_LOCAL_SESSION"]=self.post("adminlogin",creds).json()["session"]
         self.assertEqual(self.get("admin").json(),dict(students=2,reports=2,authors=2))
@@ -197,7 +198,7 @@ class TestPortal(unittest.TestCase):
 
     def test_offline_interview_cache(self):
         self.c=self.local_client()
-        self.student_login("test@example.com",True)
+        self.student_login("test-001",True)
         with patch("local_model.generate",side_effect=model),patch("local_model.interview",return_value=sample["questions"]) as prep:
             report=self.post("analyse",self.doc).json()
             self.assertTrue(report["pendingInterview"])
